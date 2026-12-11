@@ -7,9 +7,11 @@ const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
 const { notifyAndEmit } = require('../../utils/notifyAndEmit');
 const { notifyFrontDesk } = require('../../utils/notifyFrontDesk');
+const { queueDoctorAppointmentEmail } = require('./appointmentEmail');
 const logger = require('../../utils/logger');
 const { resolveBookingPolicy } = require('../../utils/resolveBookingPolicy');
 const { logAccess } = require('../../utils/logAccess');
+const { historicalPatient } = require('../../utils/historicalPopulate');
 
 function _hasFullAccess(user, permission) {
   const perms = ROLE_PERMISSIONS[user.role] || [];
@@ -65,7 +67,7 @@ async function listAppointments(query, user, tenantSlug) {
   const [items, total] = await Promise.all([
     Appointment.find(filter)
       .sort(sort).skip(skip).limit(limit)
-      .populate('patient', 'name patientId')
+      .populate(historicalPatient('name patientId'))
       .populate('doctor', 'name specialization'),
     Appointment.countDocuments(filter),
   ]);
@@ -77,7 +79,7 @@ async function getAppointmentById(id, user, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Appointment = conn.model('Appointment');
   const appointment = await Appointment.findById(id)
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .populate('doctor', 'name specialization');
   if (!appointment) throw ApiError.notFound('Appointment not found');
 
@@ -210,6 +212,12 @@ async function createAppointment(data, user, tenantSlug) {
       type: 'appointment',
       metadata: { appointmentId: appointment._id, status: 'confirmed' },
     }, tenantSlug);
+
+    // Email the doctor once the appointment is confirmed (queued; never blocks the booking).
+    // A booking that starts as "requested" is emailed later, when staff confirm it.
+    if (initialStatus === APPOINTMENT_STATUS.CONFIRMED) {
+      await queueDoctorAppointmentEmail({ tenantSlug, appointmentId: appointment._id, patientName, event: 'confirmed' });
+    }
   } catch (err) {
     logger.error('Failed to notify doctor for appointment %s: %s', appointment._id, err.message);
   }
@@ -250,7 +258,7 @@ async function updateAppointment(id, data, user, tenantSlug) {
   // ── Status transition validation ──────────────────────────
   let _existingAppointment = null;
   if (data.status) {
-    _existingAppointment = await Appointment.findById(id).select('status patient doctor branch').lean();
+    _existingAppointment = await Appointment.findById(id).select('status patient doctor branch scheduledAt').lean();
     if (!_existingAppointment) throw ApiError.notFound('Appointment not found');
     const allowed = APPOINTMENT_TRANSITIONS[_existingAppointment.status];
     if (!allowed || !allowed.includes(data.status)) {
@@ -259,6 +267,12 @@ async function updateAppointment(id, data, user, tenantSlug) {
       );
     }
   }
+
+  // Needed to spot a reschedule (time or doctor changed) after the update.
+  const _before = _existingAppointment
+    || ((data.scheduledAt || data.doctor)
+      ? await Appointment.findById(id).select('status patient doctor branch scheduledAt').lean()
+      : null);
 
   // Cancel all scheduled reminders if appointment is being cancelled
   if (data.status === APPOINTMENT_STATUS.CANCELLED) {
@@ -485,6 +499,30 @@ async function updateAppointment(id, data, user, tenantSlug) {
         metadata: meta,
       }).catch(() => {}); // fire-and-forget
     }
+  }
+
+  // ── Email the doctor (sent from the clinic's own approved email; skipped if none) ──
+  try {
+    const sameTime = (a, b) => new Date(a).getTime() === new Date(b).getTime();
+    const timeChanged = !!(_before && data.scheduledAt && !sameTime(data.scheduledAt, _before.scheduledAt));
+    const doctorChanged = !!(_before && data.doctor && String(data.doctor) !== String(_before.doctor));
+    const base = { tenantSlug, appointmentId: appointment._id };
+
+    if (data.status === APPOINTMENT_STATUS.CONFIRMED) {
+      await queueDoctorAppointmentEmail({ ...base, event: 'confirmed' });
+    } else if (data.status === APPOINTMENT_STATUS.CANCELLED) {
+      await queueDoctorAppointmentEmail({ ...base, event: 'cancelled' });
+    } else if (!data.status && appointment.status === APPOINTMENT_STATUS.CONFIRMED && (timeChanged || doctorChanged)) {
+      if (doctorChanged) {
+        // The previous doctor is told it was taken off them; the new doctor gets it as a new confirmed booking.
+        await queueDoctorAppointmentEmail({ ...base, event: 'cancelled', doctorId: _before.doctor });
+        await queueDoctorAppointmentEmail({ ...base, event: 'confirmed' });
+      } else {
+        await queueDoctorAppointmentEmail({ ...base, event: 'rescheduled', previousScheduledAt: _before.scheduledAt });
+      }
+    }
+  } catch (err) {
+    logger.error('Doctor appointment email step failed for appointment %s: %s', id, err.message);
   }
 
   // ── WebSocket broadcast ───────────────────────────────────

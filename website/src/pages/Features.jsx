@@ -57,7 +57,7 @@ export default function Features() {
               From appointment scheduling to multi-branch management, BestoClinic provides a complete suite of tools designed specifically for dental professionals.
             </p>
             <div className="flex flex-wrap gap-4">
-              <Btn variant="ctaWhite" to="/register">
+              <Btn variant="ctaWhite" to="/start-trial">
                 Start Free Trial <ArrowRight className="w-4 h-4 ml-2" />
               </Btn>
               <Btn variant="heroOutline" to="/pricing">View Pricing</Btn>
@@ -163,7 +163,7 @@ export default function Features() {
                 Join the clinics already using BestoClinic. Start your free trial today — no credit card required.
               </p>
               <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                <Btn variant="ctaWhite" to="/register">
+                <Btn variant="ctaWhite" to="/start-trial">
                   Start Free Trial <ArrowRight className="w-4 h-4 ml-2" />
                 </Btn>
                 <Btn variant="heroOutline" to="/contact">Talk to Sales</Btn>

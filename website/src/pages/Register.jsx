@@ -13,7 +13,7 @@ import { resolveAssetUrl } from '../lib/assetUrl';
 
 // ─── Animations ──────────────────────────────────────
 
-const fadeUp = {
+export const fadeUp = {
   initial: { opacity: 0, y: 16 },
   animate: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] } },
   exit: { opacity: 0, y: -16, transition: { duration: 0.25 } },
@@ -78,7 +78,7 @@ function StepIndicator({ current, onStepClick }) {
 
 // ─── Shared Input ────────────────────────────────────
 
-function Input({ label, error, className = '', ...props }) {
+export function Input({ label, error, className = '', ...props }) {
   return (
     <div className={className}>
       {label && <label className="block text-sm font-medium text-neutral-900/70 mb-1.5">{label}</label>}
@@ -97,7 +97,7 @@ function Input({ label, error, className = '', ...props }) {
 
 // ─── Slugify ─────────────────────────────────────────
 
-function slugify(name) {
+export function slugify(name) {
   return name.toLowerCase().trim().replace(/[''"]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').substring(0, 60);
 }
 
@@ -282,7 +282,21 @@ function Step1ClinicDetails({ data, onChange, errors }) {
 function Step2PlanSelection({ data, onChange }) {
   const [plans, setPlans] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [billing, setBilling] = useState('monthly');
+  const [billing, setBilling] = useState(data.billingCycle === 'yearly' ? 'yearly' : 'monthly');
+
+  // Keep the stored billing cycle in step with the toggle, so the payment step
+  // charges the cycle the user can see (not the one active when the plan was clicked).
+  const switchBilling = () => {
+    const next = billing === 'monthly' ? 'yearly' : 'monthly';
+    setBilling(next);
+    if (data.plan) onChange({ billingCycle: next });
+  };
+
+  // Real saving of the yearly price vs 12 x monthly (largest across paid plans), not a hardcoded figure.
+  const yearlySavePct = Math.max(0, ...plans.map((p) => {
+    const m = p.pricing?.monthly, y = p.pricing?.yearly;
+    return m > 0 && y > 0 ? Math.round((1 - y / (m * 12)) * 100) : 0;
+  }));
 
   useEffect(() => {
     (async () => {
@@ -320,13 +334,13 @@ function Step2PlanSelection({ data, onChange }) {
           <span className={`text-sm font-medium ${billing === 'monthly' ? 'text-neutral-900' : 'text-neutral-900/40'}`}>Monthly</span>
           <button
             type="button"
-            onClick={() => setBilling(b => b === 'monthly' ? 'yearly' : 'monthly')}
+            onClick={switchBilling}
             className={`relative w-12 h-6 rounded-full transition-colors ${billing === 'yearly' ? 'bg-primary-500' : 'bg-neutral-300'}`}
           >
             <div className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${billing === 'yearly' ? 'translate-x-6' : 'translate-x-0.5'}`} />
           </button>
           <span className={`text-sm font-medium ${billing === 'yearly' ? 'text-neutral-900' : 'text-neutral-900/40'}`}>
-            Yearly <span className="text-emerald-600 text-xs font-semibold">Save 20%</span>
+            Yearly {yearlySavePct > 0 && <span className="text-emerald-600 text-xs font-semibold">Save {yearlySavePct}%</span>}
           </span>
         </div>
       )}
@@ -420,6 +434,24 @@ function Step3Payment({ data, onChange }) {
 
   const isFree = !data.plan || data.plan === 'free';
   const isPaid = !!data.razorpayPaymentId;
+  const [planInfo, setPlanInfo] = useState(null);
+  const [planLoadFailed, setPlanLoadFailed] = useState(false);
+
+  // Price comes from the same plan list the server charges from.
+  useEffect(() => {
+    if (isFree) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetchPlans();
+        const found = (res.data || []).find((p) => p.slug === data.plan);
+        if (!cancelled) { setPlanInfo(found || null); setPlanLoadFailed(!found); }
+      } catch {
+        if (!cancelled) setPlanLoadFailed(true);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [data.plan, isFree]);
 
   if (isFree) {
     return (
@@ -456,6 +488,10 @@ function Step3Payment({ data, onChange }) {
     });
   };
 
+  const billingCycle = data.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const displayAmount = planInfo ? planInfo.pricing?.[billingCycle] : null;
+  const formatINR = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
+
   const handlePay = async () => {
     setLoading(true);
     setPaymentError('');
@@ -472,6 +508,14 @@ function Step3Payment({ data, onChange }) {
       }
 
       const { orderId, keyId, amount, currency } = orderRes.data;
+
+      // Safety net: never open checkout for a figure the user was not shown.
+      if (displayAmount != null && Number(amount) !== Number(displayAmount)) {
+        setPlanInfo((p) => (p ? { ...p, pricing: { ...p.pricing, [billingCycle]: Number(amount) } } : p));
+        setPaymentError(`The price changed to ${formatINR(amount)}. Please review the amount and click Pay again.`);
+        setLoading(false);
+        return;
+      }
 
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded) {
@@ -520,8 +564,6 @@ function Step3Payment({ data, onChange }) {
     }
   };
 
-  const billingCycle = data.billingCycle || 'monthly';
-
   return (
     <motion.div {...fadeUp} className="space-y-6">
       {/* Order summary */}
@@ -541,9 +583,22 @@ function Step3Payment({ data, onChange }) {
           <span className="text-sm text-neutral-900/60">Plan</span>
           <span className="text-sm font-medium text-neutral-900 capitalize">{data.plan}</span>
         </div>
-        <div className="flex justify-between py-2">
+        <div className="flex justify-between py-2 border-b border-neutral-200/60">
           <span className="text-sm text-neutral-900/60">Billing Cycle</span>
           <span className="text-sm font-medium text-neutral-900 capitalize">{billingCycle}</span>
+        </div>
+        <div className="flex justify-between items-baseline pt-3">
+          <span className="text-sm font-semibold text-neutral-900">Total due today</span>
+          {displayAmount != null ? (
+            <span className="text-xl font-bold text-neutral-900">
+              {formatINR(displayAmount)}
+              <span className="text-xs font-normal text-neutral-900/40"> / {billingCycle === 'yearly' ? 'year' : 'month'}</span>
+            </span>
+          ) : planLoadFailed ? (
+            <span className="text-xs text-red-600">Could not load price</span>
+          ) : (
+            <Loader2 className="w-4 h-4 animate-spin text-neutral-900/40" />
+          )}
         </div>
       </div>
 
@@ -557,13 +612,13 @@ function Step3Payment({ data, onChange }) {
       <button
         type="button"
         onClick={handlePay}
-        disabled={loading}
+        disabled={loading || displayAmount == null}
         className="w-full py-3.5 bg-primary-600 hover:bg-primary-700 text-white font-semibold rounded-xl transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
       >
         {loading ? (
           <><Loader2 className="w-4 h-4 animate-spin" /> Preparing Checkout...</>
         ) : (
-          <><CreditCard className="w-4 h-4" /> Proceed to Payment</>
+          <><CreditCard className="w-4 h-4" /> {displayAmount != null ? `Pay ${formatINR(displayAmount)}` : 'Proceed to Payment'}</>
         )}
       </button>
 
@@ -1001,7 +1056,7 @@ const PROVISION_STEPS = [
   { key: 'applying_plan', label: 'Applying Plan Features', icon: CreditCard },
 ];
 
-function ProvisioningStatusScreen({ token, adminEmail }) {
+export function ProvisioningStatusScreen({ token, adminEmail }) {
   const [status, setStatus] = useState(null);
   const [steps, setSteps] = useState([]);
   const [error, setError] = useState('');

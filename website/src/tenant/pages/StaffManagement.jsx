@@ -588,7 +588,7 @@ export default function StaffManagement() {
       <BulkUploadModal
         open={bulkOpen} onClose={() => setBulkOpen(false)} entityName="Staff"
         columns={[
-          { key: 'name', label: 'Name', required: true, example: 'Ravi Kumar' },
+          { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Ravi Kumar' },
           { key: 'email', label: 'Email', required: true, example: 'ravi@clinic.com' },
           { key: 'phone', label: 'Phone', example: '+91 9876543210' },
           { key: 'password', label: 'Password', required: true, example: 'Staff@123' },

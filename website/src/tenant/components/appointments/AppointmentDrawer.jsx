@@ -21,6 +21,7 @@ import {
   APPOINTMENT_STATUS_STYLES, SOURCE_STYLES, TYPE_CONFIG,
   STATUS_TRANSITIONS, AppointmentStatusBadge, SourceBadge,
 } from './appointment-constants';
+import PatientName from '../PatientName';
 
 const ACTION_ICONS = {
   confirmed: CheckCircle2, checked_in: CheckCircle2, in_progress: Play,
@@ -291,7 +292,6 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
   const actions = STATUS_TRANSITIONS[status] || [];
   const isPaid = !!appt?.payment;
   const paidAmount = appt?.payment?.amount || 0;
-  const patientName = appt?.patient?.name || 'Unknown Patient';
   const patientPhone = appt?.patient?.phone || '';
   const doctorName = appt?.doctor?.name || 'Unassigned';
   const doctorSpec = appt?.doctor?.specialization || '';
@@ -390,7 +390,7 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
                   <User className="h-4 w-4 text-primary-700" />
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-neutral-900">{patientName}</p>
+                  <p className="text-sm font-semibold text-neutral-900"><PatientName patient={appt?.patient} /></p>
                   {patientPhone && <p className="text-[11px] text-neutral-400">{patientPhone}</p>}
                 </div>
               </div>

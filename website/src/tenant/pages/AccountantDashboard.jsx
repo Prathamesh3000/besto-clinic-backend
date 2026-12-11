@@ -11,6 +11,7 @@ import {
 } from '../api';
 import { ErrorAlert } from '../../platform/components/shared';
 import { initSocket, getSocket } from '../../lib/socket';
+import PatientName from '../components/PatientName';
 
 /* ─── Helpers ──────────────────────────────────── */
 function getGreeting() {
@@ -454,7 +455,7 @@ export default function AccountantDashboard() {
                   >
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-neutral-900 truncate">
-                        {inv.patient?.name || inv.patientName || 'Unknown Patient'}
+                        <PatientName patient={inv.patient} fallbackName={inv.patientName} />
                       </p>
                       <p className="text-xs text-neutral-500 mt-0.5">
                         {inv.invoiceNumber || '—'}

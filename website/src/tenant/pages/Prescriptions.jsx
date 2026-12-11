@@ -18,6 +18,7 @@ import {
   CheckCircle2, XCircle, Activity,
   ChevronRight,
 } from 'lucide-react';
+import PatientName from '../components/PatientName';
 
 /* ── Design tokens ────────────────────────────────── */
 const cardCls = 'bg-white rounded-2xl border border-neutral-200 shadow-[var(--shadow-sm)]';
@@ -91,7 +92,7 @@ function PrescriptionCard({ prescription, onView, onCancel, index, highlighted }
   }, [highlighted]);
   const patient = prescription.patient;
   const doctor = prescription.doctor;
-  const patientName = patient?.name || 'Unknown Patient';
+  const patientName = patient?.name || '';
   const doctorName = doctor?.name || 'Unknown Doctor';
   const age = calculateAge(patient?.dateOfBirth);
   const medicationCount = prescription.medications?.length || 0;
@@ -113,7 +114,7 @@ function PrescriptionCard({ prescription, onView, onCancel, index, highlighted }
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 mb-1">
-              <h3 className="text-sm font-semibold text-neutral-900 truncate">{patientName}</h3>
+              <h3 className="text-sm font-semibold text-neutral-900 truncate"><PatientName patient={patient} /></h3>
               {age && <span className="text-[10px] text-neutral-400 shrink-0">{age} yrs</span>}
             </div>
             <div className="flex items-center gap-2 text-xs text-neutral-500 mb-0.5">
@@ -387,7 +388,7 @@ export default function Prescriptions() {
           onClose={() => setCancelTarget(null)}
           onConfirm={handleCancelConfirm}
           title="Cancel Prescription"
-          message={`Are you sure you want to cancel this prescription for ${cancelTarget.patient?.name}?`}
+          message={`Are you sure you want to cancel this prescription for ${cancelTarget.patient?.name || 'this deleted patient'}?`}
           confirmText="Cancel Prescription"
           variant="danger"
         />

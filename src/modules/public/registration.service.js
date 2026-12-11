@@ -7,6 +7,7 @@ const ProvisioningStatus = require('../../models/platform/ProvisioningStatus');
 const ApiError = require('../../utils/ApiError');
 const razorpay = require('../../utils/razorpay');
 const logger = require('../../utils/logger');
+const { TRIAL_DAYS } = require('../../config/constants');
 
 // ─── Slug Utilities ──────────────────────────────────
 
@@ -68,7 +69,8 @@ async function checkSlugAvailability(slug) {
  * @param {object} data — validated registration payload
  * @returns {object} — { clinic, provisioningId, registrationToken }
  */
-async function registerClinic(data) {
+async function registerClinic(data, opts = {}) {
+  const trial = opts.trial || null; // { days } — no-card trial, skips the payment gate
   // 1. Determine slug
   let slug = data.subdomain || slugify(data.clinicName);
 
@@ -84,7 +86,7 @@ async function registerClinic(data) {
 
   // 2. Verify Razorpay payment for paid plans
   const planSlug = data.plan || 'free';
-  if (planSlug !== 'free') {
+  if (!trial && planSlug !== 'free') {
     const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = data;
     if (!razorpayPaymentId || !razorpaySignature) {
       throw ApiError.badRequest('Payment details are required for paid plans');
@@ -99,11 +101,65 @@ async function registerClinic(data) {
       throw ApiError.badRequest('Payment verification failed. Please try again.');
     }
 
-    logger.info('Payment verified for registration: order=%s payment=%s', razorpayOrderId, razorpayPaymentId);
+    // The signature only proves "this payment belongs to this order". It does not prove the
+    // order was for THIS plan, so read the amount back from the gateway and compare it with
+    // the chosen plan's current price (otherwise a cheap order could unlock a dearer plan).
+    const Plan = require('../../models/platform/Plan');
+    const plan = await Plan.findOne({ slug: planSlug, isActive: true });
+    if (!plan) throw ApiError.badRequest('Selected plan is not available');
+    const cycle = data.billingCycle || 'monthly';
+    const expectedPaise = Math.round((plan.pricing?.[cycle] || 0) * 100);
+
+    let rzPayment;
+    try {
+      rzPayment = await razorpay.fetchPayment(razorpayPaymentId);
+    } catch (err) {
+      logger.error('Could not confirm registration payment %s: %s', razorpayPaymentId, err.message);
+      throw ApiError.serviceUnavailable('Could not confirm the payment with the gateway — please retry');
+    }
+    if (rzPayment.order_id && rzPayment.order_id !== razorpayOrderId) {
+      throw ApiError.badRequest('Payment does not belong to this order');
+    }
+    if (!['captured', 'authorized'].includes(rzPayment.status)) {
+      throw ApiError.badRequest(`Payment is not captured at the gateway (status: ${rzPayment.status})`);
+    }
+    // A rupee of slack for rounding, same as self-serve billing.
+    if (rzPayment.amount + 100 < expectedPaise) {
+      logger.error(
+        'Registration payment short: paid %d paise, plan %s (%s) requires %d',
+        rzPayment.amount, planSlug, cycle, expectedPaise,
+      );
+      throw ApiError.badRequest('The payment does not cover the selected plan and billing cycle');
+    }
+
+    logger.info('Payment verified for registration: order=%s payment=%s paid=%d paise', razorpayOrderId, razorpayPaymentId, rzPayment.amount);
   }
 
-  // 3. Create tenant via existing service (reuse the full pipeline)
+  // 3. Create tenant via existing service (reuse the full pipeline).
+  // Pseudo-steps are passed in so they are saved BEFORE the provisioning job is enqueued.
   const tenantService = require('../productOwner/tenant.service');
+
+  const initialSteps = [];
+  if (trial) {
+    initialSteps.push({ step: '_trial', status: 'completed', metadata: { days: trial.days } });
+  }
+  initialSteps.push({
+    step: '_adminPassword',
+    status: 'completed',
+    metadata: { adminPassword: data.adminPassword },
+  });
+  // Payment details so _stepApplyPlan can set them on the Subscription
+  if (data.razorpayPaymentId) {
+    initialSteps.push({
+      step: '_paymentDetails',
+      status: 'completed',
+      metadata: {
+        razorpayOrderId: data.razorpayOrderId || undefined,
+        razorpayPaymentId: data.razorpayPaymentId,
+        billingCycle: data.billingCycle || 'monthly',
+      },
+    });
+  }
 
   let result;
   try {
@@ -123,6 +179,7 @@ async function registerClinic(data) {
         },
       },
       { userId: 'self-service', role: 'self_service' },
+      { initialSteps },
     );
   } catch (err) {
     logger.error('Self-service registration failed for "%s": %s', data.clinicName, err.message);
@@ -131,34 +188,9 @@ async function registerClinic(data) {
 
   const clinic = result.tenant;
 
-  // 4. Store user-provided password + payment details in provisioning metadata
-  const provStatus = await ProvisioningStatus.findById(result.provisioningId);
-  if (provStatus) {
-    provStatus.steps.push({
-      step: '_adminPassword',
-      status: 'completed',
-      metadata: { adminPassword: data.adminPassword },
-    });
-
-    // Store payment details so _stepApplyPlan can set them on the Subscription
-    if (data.razorpayPaymentId) {
-      provStatus.steps.push({
-        step: '_paymentDetails',
-        status: 'completed',
-        metadata: {
-          razorpayOrderId: data.razorpayOrderId || undefined,
-          razorpayPaymentId: data.razorpayPaymentId,
-          billingCycle: data.billingCycle || 'monthly',
-        },
-      });
-    }
-
-    await provStatus.save();
-  }
-
   // 4. Update clinic with self-service specific fields
   clinic.subdomain = slug;
-  clinic.registrationSource = 'self_service';
+  clinic.registrationSource = trial ? 'self_service_trial' : 'self_service';
   if (data.documents && data.documents.length > 0) {
     clinic.documents = data.documents;
   }
@@ -183,6 +215,88 @@ async function registerClinic(data) {
     provisioningId: result.provisioningId,
     registrationToken,
   };
+}
+
+/**
+ * Normalise an email for duplicate detection ONLY (never stored): trim, lowercase,
+ * strip "+tag" from the local part and, for gmail/googlemail, dots too.
+ */
+function normalizeEmailForDedupe(raw) {
+  const e = String(raw).trim().toLowerCase();
+  const at = e.lastIndexOf('@');
+  if (at < 1) return e;
+  let local = e.slice(0, at);
+  let domain = e.slice(at + 1);
+  local = local.split('+')[0];
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  return `${local}@${domain}`;
+}
+
+/**
+ * True if this email already owns (or is currently getting) a clinic.
+ * All lookups are exact-equality on the typed lowercase email and its normalised
+ * form (stored emails are not normalised, so a stored "a+x@..." is only caught
+ * when it equals one of those two candidates).
+ * A clinic whose latest provisioning failed/rolled back (and never created its
+ * admin) does NOT block, so the user can retry.
+ */
+async function _emailAlreadyHasClinic(email) {
+  const UserDirectory = require('../../models/platform/UserDirectory');
+  const candidates = [...new Set([email, normalizeEmailForDedupe(email)])];
+
+  // (1) A clinic owner already exists (patients' directory rows don't block)
+  if (await UserDirectory.exists({ email: { $in: candidates }, role: 'super_admin' })) return true;
+
+  // (2) A clinic registered with this contact / owner email
+  const clinics = await Clinic.find({
+    $or: [{ email: { $in: candidates } }, { 'superAdmin.email': { $in: candidates } }],
+  }).select('_id status').lean();
+  if (clinics.length === 0) return false;
+
+  for (const c of clinics) {
+    if (c.status !== 'pending') return true; // active/suspended/cancelled clinic
+    // (3) pending clinic: blocks only while its provisioning is still alive
+    const prov = await ProvisioningStatus.findOne({ clinic: c._id }).sort({ createdAt: -1 }).select('status').lean();
+    if (!prov || !['failed', 'rolled_back'].includes(prov.status)) return true;
+  }
+  return false;
+}
+
+/**
+ * Start a no-card free trial. The plan and trial length are chosen here, never
+ * by the caller: env TRIAL_PLAN_SLUG, else the first active trial-enabled plan.
+ */
+async function startTrial(data) {
+  const env = require('../../config/env');
+  const Plan = require('../../models/platform/Plan');
+  const UserDirectory = require('../../models/platform/UserDirectory');
+
+  const email = String(data.email).trim().toLowerCase();
+  if (await _emailAlreadyHasClinic(email)) {
+    throw ApiError.conflict('This email already has a clinic. Please sign in.');
+  }
+
+  let plan = await Plan.findOne({ slug: env.TRIAL_PLAN_SLUG, isActive: true });
+  if (!plan) {
+    plan = await Plan.findOne({ isActive: true, 'trial.enabled': true }).sort({ displayOrder: 1 });
+  }
+  if (!plan) {
+    throw ApiError.serviceUnavailable('Free trials are temporarily unavailable. Please try again later.');
+  }
+
+  return registerClinic(
+    {
+      clinicName: data.clinicName,
+      email,
+      phone: data.phone,
+      adminName: data.adminName,
+      adminEmail: email,
+      adminPassword: data.adminPassword,
+      plan: plan.slug,
+    },
+    { trial: { days: TRIAL_DAYS } },
+  );
 }
 
 /**
@@ -215,7 +329,7 @@ async function getProvisioningStatus(token) {
 
   // Strip sensitive metadata
   const safeSteps = provStatus.steps
-    .filter(s => s.step !== '_adminPassword')
+    .filter(s => s.step !== '_adminPassword' && s.step !== '_trial')
     .map(s => {
       const step = s.toObject ? s.toObject() : { ...s };
       if (step.metadata) {
@@ -308,6 +422,8 @@ module.exports = {
   slugify,
   checkSlugAvailability,
   registerClinic,
+  startTrial,
+  normalizeEmailForDedupe,
   getProvisioningStatus,
   retryProvisioning,
 };

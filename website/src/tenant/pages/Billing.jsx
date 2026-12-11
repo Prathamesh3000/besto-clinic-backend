@@ -26,6 +26,7 @@ import {
 } from '../api';
 import PaymentModal from '../components/PaymentModal';
 import InvoiceDetailModal from '../components/InvoiceDetailModal';
+import PatientName from '../components/PatientName';
 
 /* ─── Design tokens ─────────────────────────────── */
 const cardCls = 'bg-white rounded-2xl border border-neutral-200 shadow-[var(--shadow-sm)]';
@@ -197,7 +198,7 @@ function InvoicesTab({ highlightId, highlightSearch }) {
       key: 'invoiceNumber', label: 'Invoice #',
       render: (row) => <span className="font-semibold text-neutral-900 font-display">{row.invoiceNumber || '—'}</span>,
     },
-    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700">{row.patient?.name || row.patientName || 'N/A'}</span> },
+    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700"><PatientName patient={row.patient} fallbackName={row.patientName} /></span> },
     {
       key: 'amount', label: 'Total', sortable: true,
       render: (row) => <span className="font-semibold text-neutral-900">{(row.currency || 'INR')} {(row.totalAmount ?? row.amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>,
@@ -405,7 +406,7 @@ function PaymentsTab() {
       render: (row) => <span className="font-semibold text-neutral-900 font-display text-xs">{row.gatewayPaymentId || (row._id || row.id || '').slice(-8).toUpperCase()}</span>,
     },
     { key: 'invoice', label: 'Invoice #', render: (row) => <span className="text-neutral-700 text-sm">{row.invoice?.invoiceNumber || row.invoiceNumber || 'N/A'}</span> },
-    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700">{row.patient?.name || row.patientName || 'N/A'}</span> },
+    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700"><PatientName patient={row.patient} fallbackName={row.patientName} /></span> },
     {
       key: 'amount', label: 'Amount', sortable: true,
       render: (row) => <span className="font-semibold text-neutral-900">INR {(row.amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span>,
@@ -836,7 +837,7 @@ function CashRegisterTab() {
 
   /* ── Transaction columns ────────────────────────────────────── */
   const txnColumns = [
-    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700 text-sm">{row.patient?.name || 'N/A'}</span> },
+    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700 text-sm"><PatientName patient={row.patient} /></span> },
     { key: 'invoice', label: 'Invoice', render: (row) => <span className="font-mono text-xs text-neutral-500">{row.invoice?.invoiceNumber || 'N/A'}</span> },
     { key: 'amount', label: 'Amount', render: (row) => <span className="font-semibold text-neutral-900">₹{fmtCurrency(row.amount)}</span> },
     { key: 'mode', label: 'Mode', render: (row) => <span className="capitalize text-sm">{(row.mode || 'N/A').replace(/_/g, ' ')}</span> },
@@ -1261,7 +1262,7 @@ function CreditNotesTab() {
 
   const columns = [
     { key: 'creditNoteNumber', label: 'CN Number', render: (row) => <span className="font-semibold text-neutral-900 font-display">{row.creditNoteNumber || '—'}</span> },
-    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700">{row.patient?.name || row.patientName || 'N/A'}</span> },
+    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700"><PatientName patient={row.patient} fallbackName={row.patientName} /></span> },
     { key: 'invoice', label: 'Invoice', render: (row) => <span className="text-neutral-500 text-sm">{row.invoice?.invoiceNumber || row.invoiceNumber || '-'}</span> },
     { key: 'amount', label: 'Amount', sortable: true, render: (row) => <span className="font-semibold text-neutral-900">INR {(row.totalAmount ?? row.amount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> },
     { key: 'status', label: 'Status', render: (row) => <StatusBadge status={row.status} styles={CREDIT_NOTE_STATUS_STYLES} /> },
@@ -1411,7 +1412,7 @@ function InsuranceClaimsTab() {
 
   const columns = [
     { key: 'claimNumber', label: 'Claim #', render: (row) => <span className="font-semibold text-neutral-900 font-display">{row.claimNumber || '—'}</span> },
-    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700">{row.patient?.name || row.patientName || 'N/A'}</span> },
+    { key: 'patient', label: 'Patient', render: (row) => <span className="text-neutral-700"><PatientName patient={row.patient} fallbackName={row.patientName} /></span> },
     { key: 'provider', label: 'Provider', render: (row) => <span className="text-neutral-700">{row.provider?.name || row.providerName || 'N/A'}</span> },
     { key: 'claimAmount', label: 'Amount', render: (row) => <span className="font-semibold text-neutral-900">INR {(row.claimAmount ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span> },
     {

@@ -8,6 +8,7 @@ import {
 import { format } from 'date-fns';
 import { stripDrPrefix } from '../../../utils/doctorName';
 import { displayTime, fakeUtcMinutes, clinicNowMinutes } from '../../../utils/fakeUtcTime';
+import PatientName from '../PatientName';
 
 // ─── Timeline Card ───────────────────────────────────────
 function TimelineCard({ appointment, onClick }) {
@@ -27,7 +28,7 @@ function TimelineCard({ appointment, onClick }) {
         <div className="flex-1 min-w-0">
           {/* Patient + Status */}
           <div className="flex items-center gap-2 mb-1">
-            <p className="text-sm font-medium text-neutral-900 truncate">{a.patient?.name || 'Unknown'}</p>
+            <p className="text-sm font-medium text-neutral-900 truncate"><PatientName patient={a.patient} /></p>
             <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-medium ${statusStyle.bg} ${statusStyle.text}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${statusStyle.dot} ${isLive ? 'animate-pulse' : ''}`} />
               {statusStyle.label || a.status}

@@ -7,6 +7,7 @@ import { Spinner, ErrorAlert } from '../../platform/components/shared';
 import {
   getRevenueAnalytics, getOutstandingReport, getDoctorRevenue, getRevenueTrends,
 } from '../api';
+import PatientName from '../components/PatientName';
 
 /* ─── Helpers ──────────────────────────────────── */
 const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
@@ -430,7 +431,7 @@ export default function AccountantReports() {
                     <tr key={inv._id || inv.id || idx} className="border-b border-neutral-100 hover:bg-neutral-50 transition-colors">
                       <Td>
                         <span className="font-medium text-neutral-900">
-                          {inv.patient?.name || inv.patientName || 'Unknown'}
+                          <PatientName patient={inv.patient} fallbackName={inv.patientName} />
                         </span>
                       </Td>
                       <Td>

@@ -10,6 +10,7 @@ import {
   createGatewayOrder,
   verifyGatewayPayment,
 } from '../api';
+import PatientName from './PatientName';
 
 // ─── Design tokens (matching Billing.jsx) ──────
 const inputCls =
@@ -307,7 +308,7 @@ export default function PaymentModal({ open, onClose, invoice, onSuccess }) {
               <div className="text-right">
                 <p className="text-xs text-neutral-900/50">Patient</p>
                 <p className="text-sm font-medium text-neutral-900 mt-0.5">
-                  {invoice.patient?.name || invoice.patientName || 'N/A'}
+                  <PatientName patient={invoice.patient} fallbackName={invoice.patientName} />
                 </p>
               </div>
             </div>

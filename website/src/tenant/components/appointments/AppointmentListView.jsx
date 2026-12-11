@@ -10,6 +10,7 @@ import {
   selectClasses,
 } from './appointment-constants';
 import { displayDate, displayTime } from '../../../utils/fakeUtcTime';
+import PatientName from '../PatientName';
 
 // ─── Filter Bar ──────────────────────────────────────────
 function FilterBar({ filters, onChange, doctors }) {
@@ -173,7 +174,7 @@ export default function AppointmentListView({ filters, onFilterChange, onSelectA
               {p?.name?.charAt(0) || '?'}
             </div>
             <div>
-              <p className="text-sm font-medium text-neutral-900">{p?.name || 'Unknown'}</p>
+              <p className="text-sm font-medium text-neutral-900"><PatientName patient={p} /></p>
             </div>
           </div>
         );

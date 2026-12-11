@@ -16,7 +16,11 @@ const CARDS = [
     getTrend: (s) => s?.revenue?.growth,
     getSubtitle: (s) => {
       const last = s?.revenue?.lastMonth;
-      return last ? `Last month: ${formatCurrency(last)}` : null;
+      if (!last) return null;
+      const out = s?.outstanding?.total;
+      return out > 0
+        ? `Last month: ${formatCurrency(last)} · ${formatCurrency(out)} outstanding`
+        : `Last month: ${formatCurrency(last)}`;
     },
     sparkKey: 'revenue',
   },
@@ -41,9 +45,10 @@ const CARDS = [
     iconBg: 'bg-blue-50',
     iconText: 'text-blue-600',
     getValue: (s) => (s?.patients?.total ?? 0).toLocaleString('en-IN'),
-    getTrend: (s) => null,
+    getTrend: (s) => s?.patients?.growth,
     getSubtitle: (s) => {
       const n = s?.patients?.newThisMonth;
+      if (n === undefined || n === null) return null;
       return n ? `+${n} new this month` : 'No new patients this month';
     },
     sparkKey: 'patients',
@@ -56,8 +61,9 @@ const CARDS = [
     iconBg: 'bg-amber-50',
     iconText: 'text-amber-600',
     getValue: (s) => `${(s?.noShowRate ?? 0).toFixed(1)}%`,
-    getTrend: (s) => null,
+    getTrend: (s) => s?.noShowTrend,
     invertTrend: true,
+    trendUnit: 'pp',
     getSubtitle: () => 'Lower is better',
     sparkKey: 'noshow',
   },
@@ -98,6 +104,20 @@ export default function DashStatCards({ summary, sparklines }) {
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
       {CARDS.map((card, i) => {
         const trend = card.getTrend(summary);
+        const hasTrend = typeof trend === 'number' && !Number.isNaN(trend);
+        const isGood = card.invertTrend ? trend <= 0 : trend >= 0;
+        const trendText = hasTrend
+          ? card.trendSuffix
+            ? `${trend.toFixed(1)}${card.trendSuffix}`
+            : card.trendUnit
+              ? `${trend > 0 ? '+' : trend < 0 ? '-' : ''}${Math.abs(trend).toFixed(1)} ${card.trendUnit}`
+              : `${Math.abs(trend).toFixed(1)}%`
+          : '';
+        const trendAria = hasTrend
+          ? card.trendSuffix
+            ? `${card.label}: ${trendText}`
+            : `${card.label} ${trend >= 0 ? 'up' : 'down'} ${Math.abs(trend).toFixed(1)} ${card.trendUnit === 'pp' ? 'percentage points' : 'percent'}${card.invertTrend ? (isGood ? ', improving' : ', worsening') : ''}`
+          : undefined;
         const sparkData = sparklines?.[card.sparkKey];
         return (
           <div
@@ -109,18 +129,19 @@ export default function DashStatCards({ summary, sparklines }) {
               <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${card.iconBg}`}>
                 <card.icon className={`h-6 w-6 ${card.iconText}`} />
               </div>
-              {trend !== undefined && trend !== null && (
+              {hasTrend && (
                 <span
+                  aria-label={trendAria}
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                     card.trendSuffix
                       ? 'bg-primary-50 text-primary-700'
-                      : trend >= 0
+                      : isGood
                         ? 'bg-secondary-50 text-secondary-700'
                         : 'bg-red-50 text-red-700'
                   }`}
                 >
-                  {!card.trendSuffix && (trend >= 0 ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />)}
-                  {card.trendSuffix ? `${trend.toFixed(1)}${card.trendSuffix}` : `${Math.abs(trend).toFixed(1)}%`}
+                  {!card.trendSuffix && (trend > 0 || (trend === 0 && !card.invertTrend) ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />)}
+                  {trendText}
                 </span>
               )}
             </div>
@@ -129,7 +150,7 @@ export default function DashStatCards({ summary, sparklines }) {
             </p>
             <p className="text-xs font-medium text-neutral-500 mt-1">{card.label}</p>
             {card.getSubtitle(summary) && (
-              <p className="text-[11px] text-neutral-400 mt-0.5">{card.getSubtitle(summary)}</p>
+              <p className="text-[11px] text-neutral-400 mt-0.5 min-w-0 truncate" title={card.getSubtitle(summary)}>{card.getSubtitle(summary)}</p>
             )}
             <MiniSparkline data={sparkData} color={card.color} />
           </div>

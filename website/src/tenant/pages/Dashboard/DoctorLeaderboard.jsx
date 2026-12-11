@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { Stethoscope, ArrowRight } from 'lucide-react';
 import { DoctorsSkeleton } from './skeletons';
+import PanelError from './PanelError';
 
 const formatCurrency = (n) => {
   if (!n) return '₹0';
@@ -9,7 +10,7 @@ const formatCurrency = (n) => {
   return `₹${n.toLocaleString('en-IN')}`;
 };
 
-export default function DoctorLeaderboard({ doctors, loading }) {
+export default function DoctorLeaderboard({ doctors, loading, error, onRetry }) {
   const navigate = useNavigate();
 
   if (loading) return <DoctorsSkeleton />;
@@ -38,7 +39,9 @@ export default function DoctorLeaderboard({ doctors, loading }) {
       </div>
 
       {/* Horizontal scrolling cards */}
-      {sorted.length === 0 ? (
+      {error ? (
+        <PanelError onRetry={onRetry} />
+      ) : sorted.length === 0 ? (
         <div className="flex items-center justify-center py-10 text-xs text-neutral-400">
           No doctor performance data available
         </div>

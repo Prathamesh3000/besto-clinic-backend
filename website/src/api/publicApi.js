@@ -249,3 +249,9 @@ export function fileToBase64(file) {
     reader.readAsDataURL(file);
   });
 }
+
+// ─── Free Trial ─────────────────────────────────
+
+/** Start a no-card 14-day free trial (server picks plan and duration) */
+export const startTrial = (data) =>
+  request('/public/start-trial', { method: 'POST', body: data });

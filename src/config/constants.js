@@ -5,6 +5,10 @@
  * Imported freely by any layer (middleware, services, controllers).
  */
 
+/** No-card free trial length (days) and the read-only grace after it ends. */
+const TRIAL_DAYS = 14;
+const TRIAL_READONLY_GRACE_DAYS = 3;
+
 /** All roles — must match what the auth module seeds/issues */
 const ROLES = Object.freeze({
   PRODUCT_OWNER:      'product_owner',
@@ -845,4 +849,6 @@ module.exports = {
   CREDIT_ACTION,
   JOB_CREDIT_COSTS,
   CREDIT_PACKS,
+  TRIAL_DAYS,
+  TRIAL_READONLY_GRACE_DAYS,
 };

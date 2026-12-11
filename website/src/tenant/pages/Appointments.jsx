@@ -27,6 +27,7 @@ import AppointmentDrawer from '../components/appointments/AppointmentDrawer';
 import AppointmentCreateModal from '../components/appointments/AppointmentCreateModal';
 import LiveQueueBar from '../components/appointments/LiveQueueBar';
 import { STATUS_FILTER_CHIPS, TYPE_OPTIONS, SOURCE_OPTIONS } from '../components/appointments/appointment-constants';
+import PatientName from '../components/PatientName';
 
 // Shared design tokens
 const cardCls = 'bg-white rounded-2xl border border-neutral-200 shadow-[var(--shadow-sm)]';
@@ -493,7 +494,7 @@ function TileView({ days, loading, onSelectAppointment }) {
                           }`} />
                         </div>
                         <p className="text-sm font-medium text-neutral-900 truncate mt-1">
-                          {appt.patient?.name || 'Unknown'}
+                          <PatientName patient={appt.patient} />
                         </p>
                         <p className="text-[11px] text-neutral-500 truncate">
                           Dr. {stripDrPrefix(appt.doctor?.name || 'Unassigned')}

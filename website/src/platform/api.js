@@ -285,3 +285,14 @@ export const resetApiMetrics = () =>
 // ─── Global Search ──────────────────────────────────────────
 export const globalSearch = (q, signal) =>
   request(`/global-search/platform?q=${encodeURIComponent(q)}&limit=5`, { signal });
+
+// ─── Leads (free / trial signups) ──────────────
+export const listLeads = (params = {}) => {
+  const qs = new URLSearchParams(params).toString();
+  return request(`/platform/leads${qs ? `?${qs}` : ''}`);
+};
+export const getLeadSummary = () => request('/platform/leads/summary');
+export const updateLead = (slug, data) =>
+  request(`/platform/leads/${slug}`, { method: 'PATCH', body: data });
+export const addLeadNote = (slug, text) =>
+  request(`/platform/leads/${slug}/notes`, { method: 'POST', body: { text } });

@@ -31,6 +31,13 @@ const dentalScanCtrl = require('./dentalScanAnalytics.controller');
 // Every route on this router requires product_owner authentication
 router.use(platformAuthenticate());
 
+// ─── Leads (free / trial signups for sales follow-up) ───
+const leadCtrl = require('./lead.controller');
+router.get('/leads/summary', asyncHandler(leadCtrl.getSummary));
+router.get('/leads', asyncHandler(leadCtrl.listLeads));
+router.patch('/leads/:slug', validate(leadCtrl.updateLeadSchema), asyncHandler(leadCtrl.updateLead));
+router.post('/leads/:slug/notes', validate(leadCtrl.addNoteSchema), asyncHandler(leadCtrl.addNote));
+
 // ─── Dashboard / Analytics ──────────────────────────────
 router.get('/dashboard', asyncHandler(subCtrl.getDashboard));
 router.get('/analytics/revenue', asyncHandler(subCtrl.getRevenueAnalytics));

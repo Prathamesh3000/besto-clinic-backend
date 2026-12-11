@@ -5,6 +5,7 @@ import {
 import { TrendingUp, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { ChartSkeleton } from './skeletons';
+import PanelError from './PanelError';
 
 const formatCurrency = (n) => '₹' + (n || 0).toLocaleString('en-IN');
 const formatCompact = (n) => {
@@ -78,16 +79,16 @@ function CustomTooltip({ active, payload }) {
   );
 }
 
-export default function RevenueChart({ data, onPeriodChange, activePeriod }) {
+export default function RevenueChart({ data, onPeriodChange, activePeriod, error, onRetry }) {
   const navigate = useNavigate();
 
-  if (!data) return <ChartSkeleton height="h-[280px]" />;
+  if (!data && !error) return <ChartSkeleton height="h-[280px]" />;
 
-  const dataPoints = (data.dataPoints || []).map((d) => ({
+  const dataPoints = (data?.dataPoints || []).map((d) => ({
     ...d,
     label: formatPeriodLabel(d.period),
   }));
-  const totals = data.totals || {};
+  const totals = data?.totals || {};
 
   return (
     <div className="bg-white rounded-2xl border border-neutral-200 shadow-[var(--shadow-sm)] p-5 h-full flex flex-col">
@@ -121,7 +122,9 @@ export default function RevenueChart({ data, onPeriodChange, activePeriod }) {
 
       {/* Chart */}
       <div className="flex-1 min-h-0">
-        {dataPoints.length > 0 ? (
+        {error ? (
+          <div className="flex h-[280px]"><PanelError onRetry={onRetry} /></div>
+        ) : dataPoints.length > 0 ? (
           <ResponsiveContainer width="100%" height={280}>
             <AreaChart data={dataPoints} margin={{ top: 5, right: 10, left: 0, bottom: 0 }}>
               <defs>

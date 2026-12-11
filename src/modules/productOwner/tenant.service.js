@@ -118,7 +118,7 @@ async function _audit(clinic, action, performedBy, opts = {}) {
  * @param {object} performedBy — { userId, role } of the platform admin
  * @returns {object} — { tenant, superAdmin: { tempPassword } }
  */
-async function createTenant(data, performedBy) {
+async function createTenant(data, performedBy, opts = {}) {
   // 1. Check slug uniqueness (including soft-deleted clinics to prevent reuse)
   const existing = await Clinic.findOne({ slug: data.slug }).setOptions({ skipSoftDelete: true });
   if (existing) {
@@ -181,6 +181,7 @@ async function createTenant(data, performedBy) {
     clinic._id.toString(),
     clinic.slug,
     performedBy,
+    opts.initialSteps || [],
   );
 
   await provisioningQueue.add('provision-tenant', {

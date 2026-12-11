@@ -10,6 +10,7 @@ import { getTenantSearchConfig } from './globalSearchConfig';
 import { ToastProvider } from './ToastContext';
 import { DoctorIncomingCallOverlay } from './components/DoctorIncomingCallOverlay';
 import SubscriptionBanner from './components/SubscriptionBanner';
+import TrialEndedGate from './components/TrialEndedGate';
 import { PresenceToggle } from './components/PresenceToggle';
 import { EmergencyDock } from './components/EmergencyDock';
 import { ActiveCallPill } from '../lib/telemedicine/ActiveCallPill';
@@ -18,7 +19,7 @@ import {
   LayoutDashboard, Building2, Stethoscope, CalendarDays, Users, CreditCard,
   Wallet, BarChart3, Menu, ChevronLeft, ChevronDown, LogOut, Settings,
   Shield, Zap, UserCog, Activity, Video, PieChart, Layers,
-  Package, ClipboardCheck, AlertTriangle, QrCode, HeartPulse, Bell, FileText, Clock, RotateCcw,
+  Package, ClipboardCheck, Mail, AlertTriangle, QrCode, HeartPulse, Bell, FileText, Clock, RotateCcw,
   CalendarX2, CalendarRange, CalendarClock, Briefcase, Upload, ShoppingCart, Sparkles, UserPlus,
 } from 'lucide-react';
 
@@ -176,6 +177,7 @@ const navGroups = [
       { to: '/clinic/settings', icon: Settings, label: 'Settings', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
       { to: '/clinic/booking-policy', icon: ClipboardCheck, label: 'Booking Policy', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
       { to: '/clinic/patient-form', icon: FileText, label: 'Patient Form', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
+      { to: '/clinic/email-settings', icon: Mail, label: 'Email Settings', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
     ],
   },
 ];
@@ -616,6 +618,7 @@ export default function TenantLayout() {
         <main className="flex-1 overflow-y-auto p-6">
           <ToastProvider>
             <SubscriptionBanner />
+            <TrialEndedGate />
             <ErrorBoundary>
               <Outlet />
             </ErrorBoundary>

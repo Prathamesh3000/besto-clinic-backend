@@ -26,6 +26,7 @@ const logger = require('../../utils/logger');
 const razorpay = require('../../utils/razorpay');
 const pricingService = require('../../services/pricing.service');
 const subscriptionService = require('./subscription.service');
+const { classifyTrial, trialLockAt } = require('../../utils/trialWindow');
 const {
   SUBSCRIPTION_STATUS,
   TENANT_STATUS,
@@ -164,6 +165,10 @@ async function getOverview(tenantSlug) {
     || [SUBSCRIPTION_STATUS.SUSPENDED, SUBSCRIPTION_STATUS.CANCELLED].includes(status)
     || (daysRemaining !== null && daysRemaining <= 0);
 
+  const trialWindow = classifyTrial({ status, trialEnd, now });
+  const isReadOnly = trialWindow === 'readonly';
+  const lockAtDate = status === SUBSCRIPTION_STATUS.TRIAL && trialEnd ? trialLockAt(trialEnd) : null;
+
   return {
     subscription: effective
       ? {
@@ -190,6 +195,9 @@ async function getOverview(tenantSlug) {
       isTrial: status === SUBSCRIPTION_STATUS.TRIAL,
       isSuspended: status === SUBSCRIPTION_STATUS.SUSPENDED,
       expiringSoon: daysRemaining !== null && daysRemaining > 0 && daysRemaining <= 7,
+      isReadOnly,
+      graceDaysRemaining: isReadOnly ? Math.ceil((lockAtDate.getTime() - now.getTime()) / DAY_MS) : null,
+      lockAt: lockAtDate ? lockAtDate.toISOString() : null,
     },
     features,
     limits,

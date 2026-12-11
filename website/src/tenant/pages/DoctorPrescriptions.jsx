@@ -20,6 +20,7 @@ import {
   Printer, Eye, ChevronRight, ChevronLeft, CheckCircle2, XCircle,
   Clock, Download, AlertTriangle, Hash,
 } from 'lucide-react';
+import PatientName from '../components/PatientName';
 
 /* ─── Status config ──────────────────────────────── */
 const STATUS = {
@@ -287,7 +288,7 @@ export default function DoctorPrescriptions() {
           <div className="divide-y divide-neutral-100">
             {prescriptions.map((rx, idx) => {
               const patient = rx.patient || {};
-              const name = patient.name || 'Unknown Patient';
+              const name = patient.name || '';
               const age = calculateAge(patient.dateOfBirth);
               const statusCfg = STATUS[rx.status] || STATUS.active;
               const meds = rx.medications || [];
@@ -307,7 +308,7 @@ export default function DoctorPrescriptions() {
                       {getInitials(name)}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-neutral-900 truncate font-display">{name}</p>
+                      <p className="text-sm font-semibold text-neutral-900 truncate font-display"><PatientName patient={patient} /></p>
                       <p className="text-[11px] text-neutral-500 truncate">
                         {patient.email || patient.phone || 'No contact'}
                         {age && ` · ${age} yrs`}
@@ -437,7 +438,7 @@ export default function DoctorPrescriptions() {
               </div>
               <div>
                 <h3 className="text-lg font-semibold font-display text-neutral-900">
-                  {viewPrescription.patient?.name || 'Unknown Patient'}
+                  <PatientName patient={viewPrescription.patient} />
                 </h3>
                 <p className="text-sm text-neutral-500">
                   Prescribed on {formatDate(viewPrescription.createdAt)}

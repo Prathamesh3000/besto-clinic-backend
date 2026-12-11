@@ -1031,7 +1031,8 @@ async function getIntegrationUsage(tenantSlug) {
    ═══════════════════════════════════════════════���═══════════════════ */
 
 async function getAnalyticsSummary(tenantSlug) {
-  const cacheKey = `${tenantSlug}:getAnalyticsSummary:{}`;
+  // v2: includes patients.growth/newLastMonth and noShowTrend
+  const cacheKey = `${tenantSlug}:getAnalyticsSummary:v2:{}`;
   const cached = _getCached(cacheKey);
   if (cached) return cached;
 
@@ -1127,6 +1128,31 @@ async function getAnalyticsSummary(tenantSlug) {
     createdAt: { $gte: thisMonthStart },
     deletedAt: null,
   };
+
+  // --- New patients last month (same filter, previous calendar month) ---
+  const newPatientsLastMonthMatch = {
+    createdAt: { $gte: lastMonthStart, $lte: lastMonthEnd },
+    deletedAt: null,
+  };
+
+  // --- Completion/no-show (last month) - mirrors completionPipeline ---
+  const completionLastMonthPipeline = [
+    {
+      $match: {
+        scheduledAt: { $gte: lastMonthStart, $lte: lastMonthEnd },
+        deletedAt: null,
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        noShow: {
+          $sum: { $cond: [{ $eq: ['$status', APPOINTMENT_STATUS.NO_SHOW] }, 1, 0] },
+        },
+      },
+    },
+  ];
 
   // --- Retention (patients with appointments in last 90 days) ---
   const retentionPipeline = [
@@ -1246,6 +1272,8 @@ async function getAnalyticsSummary(tenantSlug) {
     revenueTodayResult,
     invoicesTodayCount,
     outstandingResult,
+    newPatientsLastMonth,
+    completionLastMonthResult,
   ] = await Promise.all([
     Payment.aggregate(revenueThisMonthPipeline),
     Payment.aggregate(revenueLastMonthPipeline),
@@ -1262,6 +1290,8 @@ async function getAnalyticsSummary(tenantSlug) {
     Payment.aggregate(revenueTodayPipeline),
     Invoice.countDocuments(invoicesTodayMatch),
     Invoice.aggregate(outstandingPipeline),
+    Patient.countDocuments(newPatientsLastMonthMatch),
+    Appointment.aggregate(completionLastMonthPipeline),
   ]);
 
   const revenueThisMonth = revenueThisMonthResult.length > 0
@@ -1283,6 +1313,19 @@ async function getAnalyticsSummary(tenantSlug) {
     : 0;
   const noShowRate = completionTotal > 0
     ? Math.round((noShowTotal / completionTotal) * 10000) / 100
+    : 0;
+
+  const lastCompletion = completionLastMonthResult.length > 0 ? completionLastMonthResult[0] : {};
+  const lastTotal = lastCompletion.total || 0;
+  const noShowRateLastMonth = lastTotal > 0
+    ? Math.round(((lastCompletion.noShow || 0) / lastTotal) * 10000) / 100
+    : 0;
+  // Percentage points; 0 when either period has no appointments
+  const noShowTrend = completionTotal > 0 && lastTotal > 0
+    ? Math.round((noShowRate - noShowRateLastMonth) * 100) / 100
+    : 0;
+  const patientsGrowth = newPatientsLastMonth > 0
+    ? Math.round(((newPatientsThisMonth - newPatientsLastMonth) / newPatientsLastMonth) * 10000) / 100
     : 0;
 
   const activePatients = retentionResult.length > 0
@@ -1326,9 +1369,12 @@ async function getAnalyticsSummary(tenantSlug) {
     patients: {
       total: totalPatients,
       newThisMonth: newPatientsThisMonth,
+      newLastMonth: newPatientsLastMonth,
+      growth: patientsGrowth,
       retentionRate,
     },
     noShowRate,
+    noShowTrend,
     telemedicine: {
       activeSessions,
       totalThisMonth: videoSessionsThisMonth,

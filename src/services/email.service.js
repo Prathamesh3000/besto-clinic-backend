@@ -7,6 +7,7 @@
 
 const nodemailer = require('nodemailer');
 const logger = require('../utils/logger');
+const { TRIAL_DAYS } = require('../config/constants');
 
 let _transporter = null;
 
@@ -154,8 +155,12 @@ async function sendDentalScanReport({ email, name, pdfBuffer, reportId }) {
  * Welcome email sent after successful clinic provisioning.
  * Contains clinic code, QR deep link, and login URL.
  */
-async function sendClinicWelcomeEmail({ email, name, clinicName, clinicCode, loginUrl }) {
+async function sendClinicWelcomeEmail({ email, name, clinicName, clinicCode, loginUrl, trialEnd }) {
   const deepLink = `bestoclinic://clinic/${clinicCode}`;
+  const trialEndDate = trialEnd ? new Date(trialEnd) : null;
+  const trialLine = trialEndDate && !Number.isNaN(trialEndDate.getTime())
+    ? `<p style="font-size: 14px; color: #1a4278; line-height: 1.6; margin: 0 0 24px; font-weight: 600;">Your ${TRIAL_DAYS}-day free trial ends on ${trialEndDate.toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' })}.</p>`
+    : '';
 
   return _send({
     to: email,
@@ -171,6 +176,8 @@ async function sendClinicWelcomeEmail({ email, name, clinicName, clinicCode, log
         <p style="font-size: 14px; color: #4b5563; line-height: 1.6; margin: 0 0 24px;">
           Congratulations! <strong>${clinicName}</strong> has been successfully set up on BestoClinic. Your clinic is now active and ready to accept patients.
         </p>
+
+        ${trialLine}
 
         <div style="background: #f0f7ff; border: 1px solid #bfdbfe; border-radius: 10px; padding: 20px; margin: 0 0 24px; text-align: center;">
           <p style="font-size: 12px; color: #6b7280; margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600;">Your Clinic Code</p>
@@ -299,7 +306,105 @@ async function sendNewApplicationNoticeEmail({ email, clinicName, jobTitle, appl
   });
 }
 
+/* ── Appointment notice for the doctor ─────────────────────────────── */
+
+const _esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+/**
+ * BestoClinic stores local clinic time with a "Z" suffix ("2026-11-10T10:00:00.000Z" means
+ * 10:00 AM clinic time, not UTC), so the wall-clock time is read with the UTC timezone to
+ * show exactly what the clinic entered.
+ */
+function _formatClinicDateTime(scheduledAt) {
+  const d = new Date(scheduledAt);
+  if (Number.isNaN(d.getTime())) return { date: 'the scheduled date', time: '' };
+  return {
+    date: d.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
+    time: d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'UTC' }).toUpperCase(),
+  };
+}
+
+const _EVENT_COPY = {
+  confirmed:   { heading: 'Appointment confirmed',   subjectPrefix: 'Confirmed appointment', color: '#1e40af', lead: 'An appointment with you has been confirmed' },
+  rescheduled: { heading: 'Appointment rescheduled', subjectPrefix: 'Rescheduled appointment', color: '#b45309', lead: 'An appointment with you has been rescheduled' },
+  cancelled:   { heading: 'Appointment cancelled',   subjectPrefix: 'Cancelled appointment', color: '#b91c1c', lead: 'An appointment with you has been cancelled' },
+};
+
+/**
+ * Tell a doctor that an appointment was confirmed / rescheduled / cancelled. Goes to the address
+ * on the doctor's own profile, and is sent FROM the clinic's own approved email account
+ * (Email Settings). A clinic that has not added and approved one sends nothing: the platform
+ * address is deliberately not used as a fallback.
+ *
+ * Transactional message to the clinic's own staff member, so it skips the ALLOWED_DOMAINS dev guard.
+ */
+async function sendDoctorAppointmentNotice({
+  tenantSlug, event = 'confirmed', email, name, clinicName, patientName, appointmentType,
+  scheduledAt, previousScheduledAt, duration, branchName, reason,
+}) {
+  const sender = tenantSlug
+    ? await require('../modules/emailSettings/emailSettings.service').getApprovedSender(tenantSlug)
+    : null;
+  if (!sender) {
+    logger.warn('Doctor appointment email (%s) not sent: clinic "%s" has no approved sender email', event, tenantSlug);
+    return { skipped: true, reason: 'no_approved_sender' };
+  }
+
+  const copy = _EVENT_COPY[event] || _EVENT_COPY.confirmed;
+  const { date, time } = _formatClinicDateTime(scheduledAt);
+  const type = appointmentType ? String(appointmentType).replace(/_/g, ' ') : 'appointment';
+  const prev = event === 'rescheduled' && previousScheduledAt ? _formatClinicDateTime(previousScheduledAt) : null;
+  const rows = [
+    ['Patient', patientName || 'A patient'],
+    ['Date', date],
+    ['Time', duration ? `${time} (${duration} min)` : time],
+    prev ? ['Previously', `${prev.date}, ${prev.time}`] : null,
+    ['Type', type],
+    branchName ? ['Branch', branchName] : null,
+    reason ? ['Reason', reason] : null,
+  ].filter(Boolean);
+
+  const tableHtml = rows.map(([k, v]) => (
+    `<tr><td style="padding:6px 12px 6px 0;color:#64748b;font-size:13px;white-space:nowrap;">${_esc(k)}</td>`
+    + `<td style="padding:6px 0;color:#0f172a;font-size:14px;font-weight:600;">${_esc(v)}</td></tr>`
+  )).join('');
+  const clinic = clinicName ? ` at ${_esc(clinicName)}` : '';
+  const doctorName = String(name || '').replace(/^dr\.?\s+/i, '');
+
+  try {
+    const info = await sender.send({
+      to: email,
+      subject: `${copy.subjectPrefix}: ${patientName || 'a patient'} — ${date}${time ? `, ${time}` : ''}`,
+      html: `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;">
+      <div style="background:${copy.color};padding:18px 24px;border-radius:12px 12px 0 0;">
+        <h2 style="margin:0;color:#ffffff;font-size:18px;">${_esc(copy.heading)}</h2>
+      </div>
+      <div style="padding:24px;border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;">
+        <p style="font-size:15px;color:#0f172a;margin:0 0 12px;">Hi Dr. ${_esc(doctorName)},</p>
+        <p style="font-size:14px;color:#475569;line-height:1.6;margin:0 0 16px;">${_esc(copy.lead)}${clinic}.</p>
+        <table style="border-collapse:collapse;">${tableHtml}</table>
+        <p style="font-size:12px;color:#94a3b8;margin:20px 0 0;">You can see it in your BestoClinic schedule. This is an automated message from your clinic.</p>
+      </div>
+    </div>`,
+      text: `Hi Dr. ${doctorName},
+
+${copy.lead}${clinicName ? ` at ${clinicName}` : ''}.
+
+${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}
+
+You can see it in your BestoClinic schedule.`,
+    });
+    logger.info('Doctor appointment email (%s) sent for %s → %s (messageId: %s)', event, tenantSlug, email, info.messageId);
+    return info;
+  } finally {
+    sender.close();
+  }
+}
+
 module.exports = {
+  sendDoctorAppointmentNotice,
   sendVerificationEmail,
   sendPasswordResetEmail,
   sendStaffInviteEmail,

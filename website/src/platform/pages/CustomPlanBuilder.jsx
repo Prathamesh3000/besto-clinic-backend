@@ -36,7 +36,7 @@ export default function CustomPlanBuilder() {
   const [searching, setSearching] = useState(false);
 
   const [plan, setPlan] = useState({
-    name: '', slug: '', description: '', tier: 'standard', badge: '',
+    name: '', slug: '', description: '', tier: 20, badge: '',
     pricing: { monthly: 0, yearly: 0, currency: 'INR' },
     features: {
       maxDoctors: 5, maxStaff: 10, maxBranches: 1, maxStorageMB: 1000,
@@ -159,11 +159,11 @@ export default function CustomPlanBuilder() {
               </div>
               <div>
                 <label className="block text-sm text-neutral-900/60 mb-1">Tier</label>
-                <select value={plan.tier} onChange={(e) => updatePlan('tier', e.target.value)} className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-sm">
-                  <option value="basic">Basic</option>
-                  <option value="standard">Standard</option>
-                  <option value="premium">Premium</option>
-                  <option value="enterprise">Enterprise</option>
+                <select value={plan.tier} onChange={(e) => updatePlan('tier', Number(e.target.value))} className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-sm">
+                  <option value={10}>Basic</option>
+                  <option value={20}>Standard</option>
+                  <option value={25}>Premium</option>
+                  <option value={30}>Enterprise</option>
                 </select>
               </div>
               <div>

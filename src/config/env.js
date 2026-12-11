@@ -50,6 +50,10 @@ const schema = Joi.object({
   RAZORPAY_KEY_SECRET: Joi.string().required(),
   RAZORPAY_WEBHOOK_SECRET: Joi.string().required(),
 
+  // Self-service no-card trial: plan new trial clinics start on, and abuse limit
+  TRIAL_PLAN_SLUG: Joi.string().default('professional'),
+  TRIAL_START_LIMIT_PER_HOUR: Joi.number().default(5),
+
   // Storage
   STORAGE_PROVIDER: Joi.string().valid('local', 's3').default('local'),
   AWS_ACCESS_KEY_ID: Joi.string().when('STORAGE_PROVIDER', { is: 's3', then: Joi.required() }),

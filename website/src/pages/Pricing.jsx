@@ -166,7 +166,7 @@ export default function Pricing() {
                     Talk to our team and we'll help you find the perfect fit for your practice size and needs.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                    <Btn variant="ctaWhite" to="/register">
+                    <Btn variant="ctaWhite" to="/start-trial">
                       Start Free Trial <ArrowRight className="w-4 h-4 ml-2" />
                     </Btn>
                     <Btn variant="heroOutline" to="/contact">Contact Sales</Btn>

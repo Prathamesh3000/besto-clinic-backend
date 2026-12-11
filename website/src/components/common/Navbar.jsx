@@ -110,7 +110,7 @@ export default function Navbar({ onStartScan }) {
       <nav className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 lg:h-20">
           {/* Logo */}
-          <Link to="/" className="flex items-center gap-2.5 group" aria-label="BestoClinic Home">
+          <Link to={isLoggedIn && dashboardPath ? dashboardPath : '/'} className="flex items-center gap-2.5 group" aria-label={isLoggedIn ? 'Go to dashboard' : 'BestoClinic Home'}>
             <img src="/platform_admin/logo/Besto Clinic Logo.svg" alt="BestoClinic" className="w-9 h-9" />
             <span className="text-xl font-bold font-display tracking-tight text-neutral-900 transition-colors">
               Besto<span className="text-secondary-500">Clinic</span>
@@ -246,7 +246,7 @@ export default function Navbar({ onStartScan }) {
                     )}
                   </AnimatePresence>
                 </div>
-                <Btn size="sm" to="/register">Start Free Trial</Btn>
+                <Btn size="sm" to="/start-trial">Start Free Trial</Btn>
               </>
             )}
           </div>
@@ -311,7 +311,7 @@ export default function Navbar({ onStartScan }) {
                   ) : (
                     <>
                       <Btn variant="outline" size="md" to="/login" className="w-full">Sign In</Btn>
-                      <Btn size="md" to="/register" className="w-full">Start Free Trial</Btn>
+                      <Btn size="md" to="/start-trial" className="w-full">Start Free Trial</Btn>
                     </>
                   )}
                 </div>

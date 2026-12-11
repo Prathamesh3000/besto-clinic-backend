@@ -629,7 +629,7 @@ export default function DoctorManagement() {
       <BulkUploadModal
         open={bulkOpen} onClose={() => setBulkOpen(false)} entityName="Doctors"
         columns={[
-          { key: 'name', label: 'Name', required: true, example: 'Dr. Priya Sharma' },
+          { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Dr. Priya Sharma' },
           { key: 'email', label: 'Email', required: true, example: 'priya@clinic.com' },
           { key: 'phone', label: 'Phone', example: '+91 9876543210' },
           { key: 'password', label: 'Password', required: true, example: 'Doctor@123' },

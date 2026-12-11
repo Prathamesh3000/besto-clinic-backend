@@ -14,7 +14,7 @@ const ApiResponse = require('../../utils/ApiResponse');
 const ApiError = require('../../utils/ApiError');
 const { parsePagination } = require('../../utils/pagination');
 const asyncHandler = require('../../utils/asyncHandler');
-const { registerClinicSchema, checkSlugSchema } = require('./registration.validator');
+const { registerClinicSchema, startTrialSchema, checkSlugSchema } = require('./registration.validator');
 const registrationService = require('./registration.service');
 const { uploadFile } = require('../../services/storage.service');
 const razorpay = require('../../utils/razorpay');
@@ -22,6 +22,8 @@ const env = require('../../config/env');
 
 const UserDirectory = require('../../models/platform/UserDirectory');
 const authService = require('../auth/auth.service');
+const { createLimiter } = require('../../middleware/rateLimiter');
+const { assertClinicWritable } = require('../../middleware/featureGuard');
 
 // Fields safe to expose publicly (no dbUri, superAdmin, subscription, usage, features)
 const PUBLIC_FIELDS = 'name slug clinicCode email phone logo address location status isActive createdAt';
@@ -629,6 +631,7 @@ router.post('/register', loginLimiter, async (req, res, next) => {
       .select('slug name logo clinicCode')
       .lean();
     if (!clinic) throw ApiError.notFound('Clinic not found');
+    await assertClinicWritable(clinic.slug);
 
     const result = await authService.register(
       { name, email, phone, password, role: role || 'patient' },
@@ -664,6 +667,9 @@ router.post('/platform-register', loginLimiter, async (req, res, next) => {
       throw ApiError.badRequest('clinicId, name, email, and password are required');
     }
 
+    const target = await Clinic.findOne({ _id: clinicId, deletedAt: null }).select('slug').lean();
+    if (target) await assertClinicWritable(target.slug);
+
     const result = await authService.platformRegister(
       { name, email, phone, password, role: role || 'patient' },
       clinicId,
@@ -687,6 +693,9 @@ router.post('/connect-to-clinic', loginLimiter, async (req, res, next) => {
     if (!email || !password || !clinicId) {
       throw ApiError.badRequest('email, password, and clinicId are required');
     }
+
+    const target = await Clinic.findOne({ _id: clinicId, deletedAt: null }).select('slug').lean();
+    if (target) await assertClinicWritable(target.slug);
 
     const result = await authService.connectToClinic({ email, password, clinicId });
 
@@ -826,6 +835,39 @@ router.post('/register-clinic', async (req, res, next) => {
 
     const result = await registrationService.registerClinic(value);
     res.status(201).json(ApiResponse.created('Clinic registered successfully', result));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Each call provisions a database, so cap trial starts per IP.
+// Store: Redis-backed (rate-limit-redis, shared across replicas) via createLimiter;
+// it silently falls back to in-memory ONLY if Redis wasn't connected when this
+// module loaded (per-process counters => limit is multiplied by replica count).
+// OPS: app.js sets `trust proxy` = 1 (one hop). req.ip is only the real client IP if
+// exactly one trusted proxy sits in front of Node. Behind nginx + CDN/LB (2+ hops)
+// every user would share the proxy's IP (or the client could spoof XFF) — the owner
+// must verify the hop count in production and adjust `trust proxy` accordingly.
+const startTrialLimiter = createLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: env.TRIAL_START_LIMIT_PER_HOUR,
+  prefix: 'start-trial',
+  message: 'Too many trial sign-ups from this address. Please try again later.',
+  keyGenerator: (req) => req.ip,
+});
+
+/**
+ * POST /api/v1/public/start-trial
+ * No-card 14-day free trial. Same response shape as register-clinic.
+ */
+router.post('/start-trial', startTrialLimiter, async (req, res, next) => {
+  try {
+    const { error, value } = startTrialSchema.validate(req.body, { abortEarly: false });
+    if (error) {
+      throw ApiError.badRequest('Validation failed', error.details.map(d => d.message));
+    }
+    const result = await registrationService.startTrial(value);
+    res.status(201).json(ApiResponse.created('Free trial started successfully', result));
   } catch (err) {
     next(err);
   }

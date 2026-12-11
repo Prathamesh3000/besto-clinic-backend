@@ -9,6 +9,23 @@ function getSlug() {
   return localStorage.getItem('tenant_slug') || '';
 }
 
+const SUBSCRIPTION_LOCK_CODES = ['SUBSCRIPTION_BLOCKED', 'SUBSCRIPTION_READ_ONLY'];
+const isSubscriptionLockCode = (code) => SUBSCRIPTION_LOCK_CODES.includes(code);
+
+/** Tell the app shell (TrialEndedGate) that a call was refused because of the subscription. */
+function emitSubscriptionBlocked(d) {
+  try {
+    window.dispatchEvent(new CustomEvent('subscription-blocked', {
+      detail: {
+        code: d.code,
+        lockAt: d.lockAt || null,
+        reason: d.reason || null,
+        subscriptionStatus: d.subscriptionStatus || null,
+      },
+    }));
+  } catch { /* non-browser env */ }
+}
+
 async function request(path, options = {}) {
   const token = localStorage.getItem('tenant_token');
   const slug = options.tenantSlug || getSlug();
@@ -54,11 +71,12 @@ async function request(path, options = {}) {
     }
   }
 
-  // Handle subscription-blocked (403) — suspended/cancelled tenants
-  if (res.status === 403 && data.data?.code === 'SUBSCRIPTION_BLOCKED') {
+  // Handle subscription-blocked / read-only (403) — trial ended, suspended or cancelled tenants
+  if (res.status === 403 && isSubscriptionLockCode(data.data?.code)) {
     const err = new Error(data.message || 'Subscription is inactive');
-    err.code = 'SUBSCRIPTION_BLOCKED';
+    err.code = data.data.code;
     err.subscriptionStatus = data.data.subscriptionStatus;
+    emitSubscriptionBlocked(data.data);
     throw err;
   }
 
@@ -95,11 +113,19 @@ async function downloadFile(path, filename) {
   if (!res.ok) {
     // Try to parse error message from JSON body
     let message = 'Download failed';
+    let lock = null;
     try {
       const errData = await res.json();
       message = errData.message || message;
+      if (res.status === 403 && isSubscriptionLockCode(errData.data?.code)) lock = errData.data;
     } catch { /* binary error body — use default message */ }
-    throw new Error(message);
+    const err = new Error(message);
+    if (lock) {
+      err.code = lock.code;
+      err.subscriptionStatus = lock.subscriptionStatus;
+      emitSubscriptionBlocked(lock);
+    }
+    throw err;
   }
 
   const blob = await res.blob();
@@ -249,6 +275,11 @@ export const cancelSubscriptionDowngrade = () =>
 // ─── Branches ──────────────────────────────────
 export const listBranches = (params) => request(`/branches${qs(params)}`);
 export const getBranch = (id) => request(`/branches/${id}`);
+
+// Dashboard layout (per-clinic widget visibility + order)
+export const getDashboardConfig = () => request('/dashboard-config');
+export const updateDashboardConfig = (widgets) => request('/dashboard-config', { method: 'PUT', body: { widgets } });
+export const resetDashboardConfig = () => request('/dashboard-config/reset', { method: 'POST' });
 export const createBranch = (data) => request('/branches', { method: 'POST', body: data });
 export const updateBranch = (id, data) => request(`/branches/${id}`, { method: 'PUT', body: data });
 export const deleteBranch = (id) => request(`/branches/${id}`, { method: 'DELETE' });
@@ -666,3 +697,10 @@ export const submitPatientRegistration = (data) => request('/patient-registratio
 export const listPatientRegistrations = (params) => request(`/patient-registrations${qs(params)}`);
 export const getPatientRegistration = (id) => request(`/patient-registrations/${id}`);
 export const getPatientRegistrationStats = () => request('/patient-registrations/stats');
+
+// ─── Clinic sender email (SMTP) for appointment mails ─────────
+export const getEmailSettings = () => request('/email-settings');
+export const saveEmailSettings = (data) => request('/email-settings', { method: 'PUT', body: data });
+export const resendEmailCode = () => request('/email-settings/resend', { method: 'POST' });
+export const verifyEmailCode = (code) => request('/email-settings/verify', { method: 'POST', body: { code } });
+export const removeEmailSettings = () => request('/email-settings', { method: 'DELETE' });

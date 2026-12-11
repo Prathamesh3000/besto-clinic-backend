@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Package, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { AlertsSkeleton } from './skeletons';
+import PanelError from './PanelError';
 
 function daysUntil(dateStr) {
   if (!dateStr) return null;
@@ -8,14 +9,14 @@ function daysUntil(dateStr) {
   return diff;
 }
 
-export default function AlertsPanel({ lowStock, expiring, loading }) {
+export default function AlertsPanel({ lowStock, expiring, loading, error, onRetry }) {
   const navigate = useNavigate();
 
   if (loading) return <AlertsSkeleton />;
 
   const lowItems = lowStock || [];
   const expiringItems = expiring || [];
-  const totalAlerts = lowItems.length + expiringItems.length;
+  const totalAlerts = error ? 0 : lowItems.length + expiringItems.length;
 
   return (
     <div className="bg-white rounded-2xl border border-neutral-200 shadow-[var(--shadow-sm)] p-5">
@@ -38,7 +39,7 @@ export default function AlertsPanel({ lowStock, expiring, loading }) {
             <p className="text-xs text-neutral-500">
               {totalAlerts > 0
                 ? `${totalAlerts} item${totalAlerts !== 1 ? 's' : ''} need attention`
-                : 'All inventory levels healthy'}
+                : error ? 'Unavailable' : 'All inventory levels healthy'}
             </p>
           </div>
           {totalAlerts > 0 && (
@@ -55,7 +56,9 @@ export default function AlertsPanel({ lowStock, expiring, loading }) {
         </button>
       </div>
 
-      {totalAlerts === 0 ? (
+      {error ? (
+        <PanelError onRetry={onRetry} />
+      ) : totalAlerts === 0 ? (
         <div className="flex items-center justify-center py-8 text-xs text-secondary-600">
           <CheckCircle2 className="h-5 w-5 mr-2 opacity-60" />
           All stock levels and expiry dates are within safe limits

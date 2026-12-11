@@ -22,7 +22,7 @@ export default function CTASection() {
               <Button
                 variant="white"
                 size="lg"
-                to="/register"
+                to="/start-trial"
               >
                 Start Free Trial
                 <ArrowRight className="w-5 h-5 ml-2" />

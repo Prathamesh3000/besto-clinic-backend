@@ -142,9 +142,10 @@ patientSchema.index(
   { unique: true, partialFilterExpression: { externalId: { $type: 'string' } } },
 );
 
-// Soft-delete filter
+// Soft-delete filter. History lookups opt out with `{ withDeleted: true }` (see
+// utils/historicalPopulate.js) so a deleted patient's past records keep their name.
 patientSchema.pre(/^find/, function () {
-  if (!this.getQuery().deletedAt) {
+  if (!this.getQuery().deletedAt && !this.getOptions().withDeleted) {
     this.where({ deletedAt: null });
   }
 });
