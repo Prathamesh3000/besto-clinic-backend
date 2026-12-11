@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Clock, ArrowRight, CalendarDays, ChevronDown } from 'lucide-react';
 import { EmptyState } from '../../../platform/components/shared';
 import { TimelineSkeleton } from './skeletons';
+import PanelError from './PanelError';
 
 const INITIAL_SHOW = 6;
 
@@ -17,6 +18,12 @@ const STATUS_STYLES = {
   'no-show':     { dot: 'bg-amber-500',     text: 'text-neutral-400' },
 };
 
+function prettifyType(t) {
+  if (!t) return '';
+  const s = String(t).replace(/[_-]+/g, ' ').trim();
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
 function formatTime(dateStr) {
   if (!dateStr) return '--:--';
   const d = new Date(dateStr);
@@ -28,7 +35,7 @@ function formatTime(dateStr) {
   return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
-export default function TodayTimeline({ appointments, loading }) {
+export default function TodayTimeline({ appointments, loading, error, onRetry }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(false);
 
@@ -69,7 +76,9 @@ export default function TodayTimeline({ appointments, loading }) {
 
       {/* Timeline */}
       <div className="flex-1 -mx-1 px-1">
-        {sorted.length === 0 ? (
+        {error ? (
+          <PanelError onRetry={onRetry} />
+        ) : sorted.length === 0 ? (
           <EmptyState
             icon={CalendarDays}
             title="No appointments today"
@@ -107,7 +116,7 @@ export default function TodayTimeline({ appointments, loading }) {
                       {patientName}
                     </p>
                     <p className="text-xs text-neutral-500 truncate mt-0.5">
-                      {doctorName}{appt.type ? ` · ${appt.type}` : ''}
+                      {doctorName}{appt.type ? ` · ${prettifyType(appt.type)}` : ''}
                     </p>
                   </div>
 

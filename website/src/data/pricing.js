@@ -28,8 +28,9 @@ function getExcludedFeatures(features) {
 function getCTA(plan) {
   const isFree = !plan.pricing?.monthly;
   if (plan.tier >= 30) return { text: 'Contact Sales', to: '/contact' };
+  // Any plan with a trial enabled starts via the trial signup, free-priced or not.
+  if (plan.trial?.enabled) return { text: 'Start Free Trial', to: '/start-trial' };
   if (isFree) return { text: 'Get Started', to: '/register' };
-  if (plan.trial?.enabled) return { text: 'Start Free Trial', to: '/register' };
   return { text: 'Get Started', to: '/register' };
 }
 

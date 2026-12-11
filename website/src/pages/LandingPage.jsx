@@ -130,7 +130,7 @@ const FAQS = [
   { q: 'Is my patient data secure?', a: 'Absolutely. All sensitive data is encrypted with AES-256-GCM, and each clinic operates in a completely isolated database. We maintain comprehensive audit trails, role-based access control, and encrypted tenant connections.' },
   { q: 'Can I manage multiple branches?', a: 'Yes! Our Professional and Enterprise plans support multi-branch management with a centralized dashboard, cross-location patient records, and consolidated reporting.' },
   { q: 'Do patients need an account to book?', a: 'Patients can browse doctors and clinics without any account. They only need to create a free account when ready to book — and one account works across all clinics on BestoClinic.' },
-  { q: 'Is there a free plan or trial?', a: 'Yes! Our Free plan is completely free forever for solo practitioners — no credit card needed. All paid plans include a free trial (14 days for Starter and Professional, 30 days for Enterprise) so you can explore every feature before committing.' },
+  { q: 'Is there a free plan or trial?', a: 'Yes! Our Free plan is completely free forever for solo practitioners — no credit card needed. Start a 14-day free trial, no credit card required, and explore every feature before committing.' },
   { q: 'What support do you offer?', a: 'All plans include email support. Professional plans get priority support with faster response times, and Enterprise plans include dedicated support with a personal account manager.' },
 ];
 
@@ -1182,7 +1182,7 @@ function FinalCTA({ audience }) {
             </AnimatePresence>
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
-              <Btn variant="ctaWhite" size="lg" to={audience === 'clinics' ? '/register' : '/browse'}>
+              <Btn variant="ctaWhite" size="lg" to={audience === 'clinics' ? '/start-trial' : '/browse'}>
                 {audience === 'clinics' ? 'Start Free Trial' : 'Find a Doctor'}
                 <ArrowRight className="w-5 h-5 ml-2" />
               </Btn>

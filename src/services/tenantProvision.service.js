@@ -36,7 +36,7 @@ const UserDirectory = () => mongoose.model('UserDirectory');
  * Uses atomic findOneAndUpdate to prevent race conditions and duplicate provisioning.
  * Idempotency key is deterministic per slug — same clinic always gets the same key.
  */
-async function initiateProvisioning(clinicId, clinicSlug, performedBy) {
+async function initiateProvisioning(clinicId, clinicSlug, performedBy, initialSteps = []) {
   const idempotencyKey = `prov_${clinicSlug}`;
 
   // Check for existing non-terminal provisioning to prevent duplicates.
@@ -66,6 +66,8 @@ async function initiateProvisioning(clinicId, clinicSlug, performedBy) {
           clinicSlug,
           idempotencyKey,
           status: PROVISIONING_STATUS.PENDING,
+          // Pseudo-steps (_trial, _adminPassword, ...) must exist before the job is enqueued
+          steps: initialSteps,
           triggeredBy: {
             userId: performedBy.userId || performedBy,
             role: performedBy.role || 'product_owner',
@@ -150,6 +152,11 @@ async function executeProvisioning(provisioningId) {
         stepLog.completedAt = new Date();
         if (stepResult?.metadata) stepLog.metadata = stepResult.metadata;
       }
+      // The plaintext admin password is no longer needed once the admin exists
+      // (a completed step is never re-run on retry).
+      if (step.name === 'creating_admin') {
+        provStatus.steps = provStatus.steps.filter((s) => s.step !== '_adminPassword');
+      }
       await provStatus.save();
 
       logger.info('Provisioning [%s]: step "%s" completed', clinic.slug, step.name);
@@ -181,6 +188,7 @@ async function executeProvisioning(provisioningId) {
           clinicName: clinic.name,
           clinicCode: clinic.clinicCode,
           loginUrl,
+          trialEnd: (await _getTrialEnd(clinic)) || undefined,
         },
       });
       logger.info('Provisioning [%s]: welcome email enqueued for %s', clinic.slug, clinic.superAdmin.email);
@@ -303,6 +311,14 @@ async function _stepGenerateClinicCode(_provStatus, clinic) {
   return { metadata: { clinicCode: fallback } };
 }
 
+async function _getTrialEnd(clinic) {
+  try {
+    const fresh = await Clinic().findById(clinic._id).select('subscription').lean();
+    const sub = fresh?.subscription;
+    return sub?.status === 'trial' && sub.trialEndsAt ? new Date(sub.trialEndsAt).toISOString() : null;
+  } catch { return null; }
+}
+
 async function _stepSeedData(_provStatus, clinic) {
   const conn = await getTenantConnection(clinic.slug);
   const result = await seedDefaultData(conn, {
@@ -339,6 +355,7 @@ async function _stepCreateAdmin(provStatus, clinic) {
   // Check if a user-provided password exists in provisioning metadata
   // (set by self-service registration flow)
   let tempPassword;
+  let generated = false;
   const pwStep = provStatus.steps.find(s => s.step === '_adminPassword' && s.metadata?.adminPassword);
   if (pwStep) {
     tempPassword = pwStep.metadata.adminPassword;
@@ -346,6 +363,7 @@ async function _stepCreateAdmin(provStatus, clinic) {
   } else {
     // Generate temp password — pass as PLAIN TEXT (pre-save hook hashes it)
     tempPassword = crypto.randomBytes(12).toString('base64url');
+    generated = true;
   }
 
   const adminUser = await User.create({
@@ -385,6 +403,8 @@ async function _stepCreateAdmin(provStatus, clinic) {
 
   // Return temp password in step metadata so platform admin can retrieve it.
   // In production, this should trigger an email via the email queue.
+  // A user-chosen password must never be persisted/returned: only expose generated ones.
+  if (!generated) return { metadata: { adminEmail: clinic.superAdmin.email } };
   return { metadata: { tempPassword, adminEmail: clinic.superAdmin.email } };
 }
 
@@ -429,9 +449,11 @@ async function _stepApplyPlan(_provStatus, clinic) {
   const existingSub = await Subscription.findOne({ clinic: clinic._id });
   if (!existingSub) {
     const now = new Date();
+    const trialStep = _provStatus.steps?.find(s => s.step === '_trial');
+    const explicitTrialDays = trialStep?.metadata?.days;
     // If already paid, skip trial and go straight to active
-    const hasTrial = hasPaid ? false : (plan ? plan.trial?.enabled !== false : false);
-    const trialDays = plan?.trial?.durationDays || 14;
+    const hasTrial = hasPaid ? false : (explicitTrialDays ? !!plan : (plan ? plan.trial?.enabled !== false : false));
+    const trialDays = explicitTrialDays || plan?.trial?.durationDays || 14;
     const billingCycle = paymentMeta?.billingCycle || 'monthly';
 
     const subData = {

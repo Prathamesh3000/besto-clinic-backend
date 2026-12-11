@@ -19,6 +19,7 @@ const DISPATCH = {
   'clinic-welcome':           emailService.sendClinicWelcomeEmail,
   'application-confirmation': emailService.sendApplicationConfirmationEmail,
   'new-application-notice':   emailService.sendNewApplicationNoticeEmail,
+  'doctor-appointment':       emailService.sendDoctorAppointmentNotice,
 };
 
 function createEmailWorker() {

@@ -4,7 +4,7 @@ import { Modal, EmptyState, Spinner, TabBar } from '../components/shared';
 import { Plus, Edit2, Trash2, Check, X as XIcon, LayoutGrid, Table } from 'lucide-react';
 
 const emptyPlan = {
-  name: '', slug: '', description: '', tier: 'standard',
+  name: '', slug: '', description: '', tier: 10,
   pricing: { monthly: 0, yearly: 0, currency: 'INR' },
   features: {
     maxDoctors: 1, maxStaff: 5, maxBranches: 1, maxStorageMB: 500,
@@ -54,7 +54,7 @@ export default function Plans() {
   const openEdit = (plan) => {
     setEditId(plan._id);
     setForm({
-      name: plan.name, slug: plan.slug, description: plan.description || '', tier: plan.tier || 'standard',
+      name: plan.name, slug: plan.slug, description: plan.description || '', tier: Number.isFinite(Number(plan.tier)) ? Number(plan.tier) : 10,
       pricing: { monthly: plan.pricing?.monthly || 0, yearly: plan.pricing?.yearly || 0, currency: plan.pricing?.currency || 'INR' },
       features: { ...emptyPlan.features, ...plan.features },
       addOns: {
@@ -227,6 +227,17 @@ export default function Plans() {
               <label className="block text-neutral-900/60 mb-1">Slug</label>
               <input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} required disabled={!!editId} className={`${inputClasses} disabled:bg-neutral-200 disabled:opacity-60`} />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-neutral-900/60 mb-1">Tier rank</label>
+            <input
+              type="number" min="0" step="1" required
+              value={form.tier}
+              onChange={(e) => setForm({ ...form, tier: e.target.value === '' ? '' : Number(e.target.value) })}
+              className={inputClasses}
+            />
+            <p className="text-xs text-neutral-900/40 mt-1">Higher number = higher plan (Free 0, Starter 10, Professional 20, Enterprise 30). Decides upgrade vs downgrade.</p>
           </div>
 
           <div>

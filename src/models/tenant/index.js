@@ -66,6 +66,7 @@ module.exports = {
 
   // ── New Patient Registration form ─────────────
   PatientFormConfig:      require('./PatientFormConfig'),
+  DashboardConfig:        require('./DashboardConfig'),
   PatientRegistration:    require('./PatientRegistration'),
 
   // ── Calendar Feeds ───────────────────────────

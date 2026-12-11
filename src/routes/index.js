@@ -63,6 +63,12 @@ router.use('/booking-policy',  require('../modules/bookingPolicy/bookingPolicy.r
 router.use('/patient-form',          require('../modules/patientForm/patientForm.routes'));
 router.use('/patient-registrations', require('../modules/patientRegistration/patientRegistration.routes'));
 
+// ── Clinic's own sender email (SMTP) for appointment mails ──
+router.use('/email-settings', require('../modules/emailSettings/emailSettings.routes'));
+
+// ── Owner dashboard layout ──────────────────────
+router.use('/dashboard-config', require('../modules/dashboardConfig/dashboardConfig.routes'));
+
 // ── Doctor & Staff management ────────────────────
 router.use('/doctors',        require('../modules/doctor/doctor.routes'));
 router.use('/staff',          require('../modules/staff/staff.routes'));

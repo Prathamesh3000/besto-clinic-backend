@@ -37,7 +37,7 @@ function toCalendarEvent(a) {
 
   return {
     id: a._id,
-    title: a.patient?.name || 'Appointment',
+    title: a.patient?.name || 'Deleted patient',
     start,
     end,
     resource: {

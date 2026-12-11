@@ -3,6 +3,7 @@ import { CreditCard, IndianRupee, Clock, CheckCircle2, Plus, Search, Eye, FileTe
 import { Modal, DataTable, Pagination, Spinner, ErrorAlert, EmptyState } from '../../platform/components/shared';
 import { listInvoices, createInvoice, recordPaymentForInvoice, listServiceItems, listPatients } from '../api';
 import { useToast } from '../ToastContext';
+import PatientName from '../components/PatientName';
 
 // ─── Reusable form elements (match admin PatientManagement / Billing) ───
 const inputCls = 'w-full px-3 py-2.5 border border-neutral-200 rounded-xl text-sm bg-neutral-50 text-neutral-900 placeholder:text-neutral-900/25 focus:bg-white focus:border-primary-300 focus:ring-2 focus:ring-primary-400/20 outline-none transition-all';
@@ -147,7 +148,7 @@ export default function ReceptionistBilling() {
 
   const columns = [
     { key: 'invoiceNumber', label: 'Invoice #', render: (r) => <span className="font-semibold text-neutral-900 font-display">{r.invoiceNumber || '—'}</span> },
-    { key: 'patient', label: 'Patient', render: (r) => <span className="text-neutral-900/80">{r.patient?.name || r.patientName || 'N/A'}</span> },
+    { key: 'patient', label: 'Patient', render: (r) => <span className="text-neutral-900/80"><PatientName patient={r.patient} fallbackName={r.patientName} /></span> },
     { key: 'amount', label: 'Amount', render: (r) => <span className="font-semibold text-neutral-900">{INR.format(r.totalAmount ?? r.amount ?? 0)}</span> },
     { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
     { key: 'date', label: 'Date', render: (r) => <span className="text-neutral-900/50 text-xs">{r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'N/A'}</span> },
@@ -292,7 +293,7 @@ export default function ReceptionistBilling() {
         {viewTarget && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div><span className="text-neutral-500">Patient</span><p className="font-medium text-neutral-900 mt-0.5">{viewTarget.patient?.name || viewTarget.patientName || 'N/A'}</p></div>
+              <div><span className="text-neutral-500">Patient</span><p className="font-medium text-neutral-900 mt-0.5"><PatientName patient={viewTarget.patient} fallbackName={viewTarget.patientName} /></p></div>
               <div><span className="text-neutral-500">Status</span><div className="mt-0.5"><StatusBadge status={viewTarget.status} /></div></div>
               <div><span className="text-neutral-500">Total</span><p className="font-semibold text-neutral-900 mt-0.5">{INR.format(viewTarget.totalAmount ?? viewTarget.amount ?? 0)}</p></div>
               <div><span className="text-neutral-500">Paid</span><p className="font-medium text-emerald-600 mt-0.5">{INR.format(viewTarget.paidAmount ?? 0)}</p></div>
@@ -333,7 +334,7 @@ export default function ReceptionistBilling() {
                 <p className="text-xs text-neutral-500">Invoice {payTarget.invoiceNumber || ''}</p>
                 <p className="text-sm font-semibold text-neutral-900 mt-0.5">Balance: {INR.format(invBalance(payTarget))}</p>
               </div>
-              <p className="text-sm text-neutral-600">{payTarget.patient?.name || payTarget.patientName || 'N/A'}</p>
+              <p className="text-sm text-neutral-600"><PatientName patient={payTarget.patient} fallbackName={payTarget.patientName} /></p>
             </div>
             <div><label className={labelCls}>Amount</label><input type="number" min="1" step="0.01" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} className={inputCls} /></div>
             <div>

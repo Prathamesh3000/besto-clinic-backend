@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ListOrdered, ArrowRight, ChevronDown } from 'lucide-react';
 import { QueueSkeleton } from './skeletons';
+import PanelError from './PanelError';
 
 const INITIAL_SHOW = 5;
 
@@ -22,7 +23,7 @@ function formatWait(createdAt) {
   return `${Math.floor(diff / 60)}h ${diff % 60}m`;
 }
 
-export default function LiveQueueMonitor({ queue, loading }) {
+export default function LiveQueueMonitor({ queue, loading, error, onRetry }) {
   const navigate = useNavigate();
   const [expanded, setExpanded] = useState(false);
 
@@ -78,7 +79,9 @@ export default function LiveQueueMonitor({ queue, loading }) {
 
       {/* Queue List */}
       <div className="flex-1 space-y-2">
-        {!hasQueue ? (
+        {error ? (
+          <PanelError onRetry={onRetry} />
+        ) : !hasQueue ? (
           <div className="flex flex-col items-center justify-center py-10 text-neutral-400">
             <ListOrdered className="h-8 w-8 mb-2 opacity-50" />
             <p className="text-xs font-medium">No patients in queue</p>
@@ -124,7 +127,7 @@ export default function LiveQueueMonitor({ queue, loading }) {
       </div>
 
       {/* View More */}
-      {hasMore && (
+      {!error && hasMore && (
         <button
           onClick={() => setExpanded(!expanded)}
           className="mt-2 w-full flex items-center justify-center gap-1 text-xs font-medium text-primary-600 hover:text-primary-700 transition-colors"
@@ -135,7 +138,7 @@ export default function LiveQueueMonitor({ queue, loading }) {
       )}
 
       {/* Footer stats */}
-      {hasQueue && (
+      {!error && hasQueue && (
         <div className="flex items-center justify-between mt-3 pt-3 border-t border-neutral-100 text-[11px] text-neutral-500">
           <span><span className="font-semibold text-amber-600">{stats.waiting}</span> waiting</span>
           <span><span className="font-semibold text-purple-600">{stats.inConsult}</span> in consult</span>

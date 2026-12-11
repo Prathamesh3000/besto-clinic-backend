@@ -6,6 +6,7 @@ const {validate} = require('../../middleware/validate');
 const asyncHandler = require('../../utils/asyncHandler');
 const { authenticate } = require('../../middleware/authenticate');
 const {tenantResolver} = require('../../middleware/tenantResolver');
+const { clinicWritableGuard: writableGuard } = require('../../middleware/featureGuard');
 const { authLimiter } = require('../../middleware/rateLimiter');
 const {
   registerSchema, loginSchema, refreshSchema,
@@ -20,7 +21,7 @@ router.post('/platform/login', /* authLimiter(), */ validate(loginSchema), async
 router.use(tenantResolver());
 
 // Public (rate-limited - commented out for development)
-router.post('/register',        /* authLimiter(), */ validate(registerSchema),       asyncHandler(ctrl.register));
+router.post('/register',        /* authLimiter(), */ validate(registerSchema), writableGuard(),      asyncHandler(ctrl.register));
 router.post('/login',           /* authLimiter(), */ validate(loginSchema),          asyncHandler(ctrl.login));
 router.post('/refresh',         /* authLimiter(), */ validate(refreshSchema),        asyncHandler(ctrl.refresh));
 router.post('/forgot-password', /* authLimiter(), */ validate(forgotPasswordSchema), asyncHandler(ctrl.forgotPassword));

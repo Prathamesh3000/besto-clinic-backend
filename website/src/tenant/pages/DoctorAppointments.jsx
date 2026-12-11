@@ -23,6 +23,7 @@ import {
   StatCard, StatCardSkeleton, PageHeader, FilterPill,
   ApptBadge, SkeletonLoader, EmptyState, unwrap, toISODate,
 } from '../components/doctor/shared';
+import PatientName from '../components/PatientName';
 
 // ─── View config ─────────────────────────────────────
 const VIEWS = [
@@ -345,7 +346,7 @@ function TileView({ days, loading, onSelectAppointment }) {
                           }`} />
                         </div>
                         <p className="text-sm font-medium text-neutral-900 truncate mt-1">
-                          {appt.patientName || appt.patient?.name || 'Unknown'}
+                          <PatientName patient={appt.patient} fallbackName={appt.patientName} />
                         </p>
                         <p className="text-[11px] text-neutral-400 capitalize">{appt.type || 'consultation'}</p>
                       </button>

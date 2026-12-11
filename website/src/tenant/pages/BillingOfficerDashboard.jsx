@@ -13,6 +13,7 @@ import {
 import { ErrorAlert, Modal } from '../../platform/components/shared';
 import { initSocket, getSocket } from '../../lib/socket';
 import { useToast } from '../ToastContext';
+import PatientName from '../components/PatientName';
 
 /* ---- Helpers -------------------------------------------------- */
 function getGreeting() {
@@ -494,7 +495,7 @@ export default function BillingOfficerDashboard() {
                           </span>
                         </td>
                         <td className="py-2.5 pr-3 text-neutral-700 text-xs truncate max-w-[180px]">
-                          {inv.patient?.name || inv.patientName || 'N/A'}
+                          <PatientName patient={inv.patient} fallbackName={inv.patientName} />
                         </td>
                         <td className="py-2.5 pr-3 text-right font-semibold text-neutral-900 text-xs">
                           {formatCurrency(inv.totalAmount ?? inv.amount ?? 0)}

@@ -6,6 +6,7 @@ const logger = require('../../utils/logger');
 const razorpay = require('../../utils/razorpay');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
+const { historicalPatient } = require('../../utils/historicalPopulate');
 const {
   PAYMENT_MODE,
   PAYMENT_STATUS,
@@ -807,7 +808,7 @@ async function listPayments(query, user, tenantSlug) {
     Payment.find(filter)
       .sort(sort).skip(skip).limit(limit)
       .populate('invoice', 'invoiceNumber totalAmount status')
-      .populate('patient', 'name patientId phone'),
+      .populate(historicalPatient('name patientId phone')),
     Payment.countDocuments(filter),
   ]);
 
@@ -822,7 +823,7 @@ async function getPaymentById(id, user, tenantSlug) {
 
   const payment = await Payment.findById(id)
     .populate('invoice', 'invoiceNumber totalAmount paidAmount status')
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .populate('processedBy', 'name');
   if (!payment) throw ApiError.notFound('Payment not found');
 
@@ -882,7 +883,7 @@ async function generateReceipt(paymentId, user, tenantSlug) {
   }
 
   const invoice = await Invoice.findById(payment.invoice)
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .lean();
   if (!invoice) throw ApiError.notFound('Associated invoice not found');
 

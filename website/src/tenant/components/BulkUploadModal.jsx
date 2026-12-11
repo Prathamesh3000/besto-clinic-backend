@@ -30,6 +30,12 @@ const isValidNumber = (v, wholeOnly) => {
   return Number.isFinite(n) && n >= 0 && (!wholeOnly || Number.isInteger(n));
 };
 
+// A phone made only of zeros (ignoring spaces, +, -, brackets) is a placeholder, not a real number.
+const isPlaceholderPhone = (v) => {
+  const digits = v.replace(/[\s+\-()]/g, '');
+  return digits.length > 0 && /^0+$/.test(digits);
+};
+
 /** { [column key]: message } for every cell of a row that would be rejected. */
 const validateValues = (columns, values) => {
   const errs = {};
@@ -44,6 +50,10 @@ const validateValues = (columns, values) => {
     } else if (col.key === 'phone' && (v.length < 10 || v.length > 15)) {
       // Same 10-15 character rule the patient, doctor and staff APIs enforce.
       errs[col.key] = 'Phone must be 10-15 characters';
+    } else if (col.key === 'phone' && isPlaceholderPhone(v)) {
+      errs[col.key] = 'Enter a real phone number (all zeros is a placeholder)';
+    } else if (col.minLength && v.length < col.minLength) {
+      errs[col.key] = `${col.label} must be at least ${col.minLength} characters`;
     } else if (EMAIL_KEYS.has(col.key) && !EMAIL_RE.test(v)) {
       errs[col.key] = 'Enter a valid email address';
     } else if (DATE_KEYS.has(col.key) && !isIsoDate(v)) {
@@ -88,7 +98,8 @@ const toNested = (columns, values) => {
  *   open            boolean
  *   onClose         () => void
  *   entityName      string  e.g. "Branches"
- *   columns         [{ key, label, required?, example?, options? }]
+ *   columns         [{ key, label, required?, example?, options?, minLength? }]
+ *                   (minLength = minimum character count enforced in the preview)
  *   onImport        (rows) => Promise<{ data: { successCount, errorCount, errors } }>
  *                   (error `row` = 1-based position in the array passed in)
  *   onRefresh       () => void   — called after a successful import

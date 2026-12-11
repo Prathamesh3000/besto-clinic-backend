@@ -11,6 +11,7 @@ import {
   listPatients,
 } from '../api';
 import { useToast } from '../ToastContext';
+import PatientName from '../components/PatientName';
 
 /* ---- Reusable class strings ----------------------------------- */
 const inputCls = 'w-full px-3 py-2.5 border border-neutral-200 rounded-xl text-sm bg-neutral-50 text-neutral-900 placeholder:text-neutral-900/25 focus:bg-white focus:border-primary-300 focus:ring-2 focus:ring-primary-400/20 outline-none transition-all';
@@ -280,7 +281,7 @@ export default function BillingOfficerInsurance() {
     },
     {
       key: 'patient', label: 'Patient',
-      render: (r) => <span className="text-neutral-700">{r.patient?.name || r.patientName || 'N/A'}</span>,
+      render: (r) => <span className="text-neutral-700"><PatientName patient={r.patient} fallbackName={r.patientName} /></span>,
     },
     {
       key: 'provider', label: 'Provider',
@@ -527,7 +528,7 @@ export default function BillingOfficerInsurance() {
             <div className="grid grid-cols-2 gap-3 text-sm">
               <div>
                 <span className="text-neutral-500">Patient</span>
-                <p className="font-medium text-neutral-900 mt-0.5">{viewTarget.patient?.name || viewTarget.patientName || 'N/A'}</p>
+                <p className="font-medium text-neutral-900 mt-0.5"><PatientName patient={viewTarget.patient} fallbackName={viewTarget.patientName} /></p>
               </div>
               <div>
                 <span className="text-neutral-500">Provider</span>

@@ -6,6 +6,7 @@ const { INVOICE_STATUS, PAYMENT_STATUS } = require('../../config/constants');
 const logger = require('../../utils/logger');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
+const { historicalPatient } = require('../../utils/historicalPopulate');
 
 /** Check if user has full (non-OWN) permission */
 function _hasFullAccess(user, permission) {
@@ -99,7 +100,7 @@ async function listInvoices(query, user, tenantSlug) {
   const [items, total, statsAgg] = await Promise.all([
     Invoice.find(filter)
       .sort(sort).skip(skip).limit(limit)
-      .populate('patient', 'name patientId phone')
+      .populate(historicalPatient('name patientId phone'))
       .populate('doctor', 'name specialization')
       .populate('createdBy', 'name'),
     Invoice.countDocuments(filter),
@@ -161,7 +162,7 @@ async function getInvoiceById(id, user, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Invoice = conn.model('Invoice');
   const invoice = await Invoice.findById(id)
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .populate('doctor', 'name specialization')
     .populate('appointment')
     .populate('createdBy', 'name');
@@ -315,7 +316,7 @@ async function generateInvoicePdf(id, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Invoice = conn.model('Invoice');
   const invoice = await Invoice.findById(id)
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .populate('doctor', 'name specialization')
     .populate('createdBy', 'name');
   if (!invoice) throw ApiError.notFound('Invoice not found');

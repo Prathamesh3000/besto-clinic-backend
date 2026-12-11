@@ -371,14 +371,22 @@ async function extendTrial(subscriptionId, additionalDays) {
     throw ApiError.badRequest('Can only extend trials');
   }
 
-  const newEnd = new Date(sub.trialEnd.getTime() + additionalDays * 24 * 60 * 60 * 1000);
+  // Extend from whichever is later (now or the old end) so an already-expired,
+  // read-only trial is genuinely reopened for the full additional period.
+  const base = Math.max(Date.now(), sub.trialEnd ? sub.trialEnd.getTime() : 0);
+  const newEnd = new Date(base + additionalDays * 24 * 60 * 60 * 1000);
   sub.trialEnd = newEnd;
   sub.currentPeriodEnd = newEnd;
   await sub.save();
 
-  await Clinic.findByIdAndUpdate(sub.clinic, {
+  const extendedClinic = await Clinic.findByIdAndUpdate(sub.clinic, {
     'subscription.trialEndsAt': newEnd,
-  });
+  }, { new: true }).select('slug');
+
+  if (extendedClinic?.slug) {
+    const { invalidateSubscriptionCache } = require('../../middleware/featureGuard');
+    await invalidateSubscriptionCache(extendedClinic.slug);
+  }
 
   return sub;
 }

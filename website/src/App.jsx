@@ -10,6 +10,7 @@ import Blog from './pages/Blog';
 import BlogPost from './pages/BlogPost';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import StartTrial from './pages/StartTrial';
 import PatientRegister from './pages/PatientRegister';
 import DoctorProfile from './pages/DoctorProfile';
 import Browse from './pages/Browse';
@@ -22,6 +23,7 @@ import Dashboard from './platform/pages/Dashboard';
 import Tenants from './platform/pages/Tenants';
 import TenantDetail from './platform/pages/TenantDetail';
 import Plans from './platform/pages/Plans';
+import Leads from './platform/pages/Leads';
 import Promotions from './platform/pages/Promotions';
 import FeatureFlags from './platform/pages/FeatureFlags';
 import PlatformUsers from './platform/pages/PlatformUsers';
@@ -78,6 +80,7 @@ import BranchMonitor from './tenant/pages/BranchMonitor';
 import ClinicQRCode from './tenant/pages/QRCode';
 import ClinicSettings from './tenant/pages/ClinicSettings';
 import BookingPolicySettings from './tenant/pages/BookingPolicySettings';
+import EmailSettings from './tenant/pages/EmailSettings';
 import PatientFormBuilder from './tenant/pages/PatientFormBuilder';
 import NewPatient from './tenant/pages/NewPatient';
 import NewPatients from './tenant/pages/NewPatients';
@@ -194,6 +197,7 @@ export default function App() {
         {/* Auth pages */}
         <Route path="login" element={<Login />} />
         <Route path="register" element={<Register />} />
+        <Route path="start-trial" element={<StartTrial />} />
 
         {/* Patient login (email-first flow) */}
         <Route path="patient/login" element={<PatientLogin />} />
@@ -216,6 +220,7 @@ export default function App() {
             <Route path="tenants" element={<Tenants />} />
             <Route path="tenants/:slug" element={<TenantDetail />} />
             <Route path="plans" element={<Plans />} />
+            <Route path="leads" element={<Leads />} />
             <Route path="promotions" element={<Promotions />} />
             <Route path="feature-flags" element={<FeatureFlags />} />
             <Route path="revenue" element={<RevenueAnalytics />} />
@@ -308,6 +313,7 @@ export default function App() {
             <Route path="branch-monitor" element={<PermissionRoute requiredPermissions={['branch:read']}><BranchMonitor /></PermissionRoute>} />
             <Route path="qr-code" element={<ClinicQRCode />} />
             <Route path="settings" element={<PermissionRoute requiredPermissions={['clinic:update']}><ClinicSettings /></PermissionRoute>} />
+            <Route path="email-settings" element={<PermissionRoute requiredPermissions={['clinic:update']}><EmailSettings /></PermissionRoute>} />
             <Route path="booking-policy" element={<PermissionRoute requiredPermissions={['clinic:update']}><BookingPolicySettings /></PermissionRoute>} />
             <Route path="patient-form" element={<PermissionRoute requiredPermissions={['clinic:update']}><PatientFormBuilder /></PermissionRoute>} />
             <Route path="new-patient" element={<PermissionRoute requiredPermissions={['patient:create']}><NewPatient /></PermissionRoute>} />

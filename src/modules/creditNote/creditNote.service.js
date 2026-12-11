@@ -5,6 +5,7 @@ const { parsePagination } = require('../../utils/pagination');
 const { CREDIT_NOTE_STATUS, INVOICE_STATUS, LEDGER_ENTRY_TYPE, LEDGER_SOURCE, FINANCIAL_AUDIT_ACTION } = require('../../config/constants');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
+const { historicalPatient } = require('../../utils/historicalPopulate');
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
 
@@ -342,7 +343,7 @@ async function listCreditNotes(query, user, tenantSlug) {
     CreditNote.find(filter)
       .sort(sort).skip(skip).limit(limit)
       .populate('invoice', 'totalAmount status')
-      .populate('patient', 'name patientId phone'),
+      .populate(historicalPatient('name patientId phone')),
     CreditNote.countDocuments(filter),
   ]);
 
@@ -355,7 +356,7 @@ async function getCreditNoteById(id, user, tenantSlug) {
 
   const creditNote = await CreditNote.findById(id)
     .populate('invoice', 'totalAmount status paidAmount')
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .populate('approvedBy', 'name')
     .populate('createdBy', 'name');
   if (!creditNote) throw ApiError.notFound('Credit note not found');
@@ -388,7 +389,7 @@ async function getCreditNotesForPatient(patientId, query, user, tenantSlug) {
     CreditNote.find(filter)
       .sort(sort).skip(skip).limit(limit)
       .populate('invoice', 'totalAmount status')
-      .populate('patient', 'name patientId phone'),
+      .populate(historicalPatient('name patientId phone')),
     CreditNote.countDocuments(filter),
   ]);
 

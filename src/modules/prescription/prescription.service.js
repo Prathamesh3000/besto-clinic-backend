@@ -6,6 +6,7 @@ const { PRESCRIPTION_STATUS } = require('../../config/constants');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
 const { notifyAndEmit } = require('../../utils/notifyAndEmit');
+const { historicalPatient } = require('../../utils/historicalPopulate');
 
 /** Check if user has full (non-OWN) permission */
 function _hasFullAccess(user) {
@@ -54,7 +55,7 @@ async function listPrescriptions(query, tenantSlug, user) {
   const [items, total] = await Promise.all([
     Prescription.find(filter)
       .sort(sort).skip(skip).limit(limit)
-      .populate('patient', 'name patientId')
+      .populate(historicalPatient('name patientId'))
       .populate('doctor', 'name specialization'),
     Prescription.countDocuments(filter),
   ]);
@@ -66,7 +67,7 @@ async function getPrescriptionById(id, tenantSlug, user) {
   const conn = await getTenantConnection(tenantSlug);
   const Prescription = conn.model('Prescription');
   const prescription = await Prescription.findById(id)
-    .populate('patient', 'name patientId phone email')
+    .populate(historicalPatient('name patientId phone email'))
     .populate('doctor', 'name specialization')
     .populate('branch', 'name');
   if (!prescription) throw ApiError.notFound('Prescription not found');

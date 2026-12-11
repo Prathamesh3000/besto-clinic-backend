@@ -324,6 +324,14 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
     metadata: { appointmentId: appointment._id },
   }, tenantSlug);
 
+  // Email the doctor once the booking is confirmed (queued; never blocks the booking).
+  // A "requested" booking is emailed later, when staff confirm it.
+  if (initialStatus === 'confirmed') {
+    await require('../appointment/appointmentEmail').queueDoctorAppointmentEmail({
+      tenantSlug, appointmentId: appointment._id, patientName: patient.name, event: 'confirmed',
+    });
+  }
+
   // Schedule reminder (24h before appointment)
   const { scheduleReminder } = require('../../utils/reminderScheduler');
   const jobId = await scheduleReminder(appointment._id.toString(), tenantSlug, data.scheduledAt);

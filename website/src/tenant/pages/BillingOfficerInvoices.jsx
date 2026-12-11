@@ -10,6 +10,7 @@ import {
   listServiceItems, listPatients, calculateCoPay, downloadPaymentReceipt,
 } from '../api';
 import { useToast } from '../ToastContext';
+import PatientName from '../components/PatientName';
 
 /* ---- Reusable class strings ----------------------------------- */
 const inputCls = 'w-full px-3 py-2.5 border border-neutral-200 rounded-xl text-sm bg-neutral-50 text-neutral-900 placeholder:text-neutral-900/25 focus:bg-white focus:border-primary-300 focus:ring-2 focus:ring-primary-400/20 outline-none transition-all';
@@ -364,7 +365,7 @@ export default function BillingOfficerInvoices() {
     },
     {
       key: 'patient', label: 'Patient',
-      render: (r) => <span className="text-neutral-700">{r.patient?.name || r.patientName || 'N/A'}</span>,
+      render: (r) => <span className="text-neutral-700"><PatientName patient={r.patient} fallbackName={r.patientName} /></span>,
     },
     {
       key: 'date', label: 'Date',
@@ -618,7 +619,7 @@ export default function BillingOfficerInvoices() {
         {viewTarget && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3 text-sm">
-              <div><span className="text-neutral-500">Patient</span><p className="font-medium text-neutral-900 mt-0.5">{viewTarget.patient?.name || viewTarget.patientName || 'N/A'}</p></div>
+              <div><span className="text-neutral-500">Patient</span><p className="font-medium text-neutral-900 mt-0.5"><PatientName patient={viewTarget.patient} fallbackName={viewTarget.patientName} /></p></div>
               <div><span className="text-neutral-500">Status</span><div className="mt-0.5"><StatusBadge status={viewTarget.status} /></div></div>
               <div><span className="text-neutral-500">Total</span><p className="font-semibold text-neutral-900 mt-0.5">{formatCurrency(viewTarget.totalAmount ?? viewTarget.amount ?? 0)}</p></div>
               <div><span className="text-neutral-500">Paid</span><p className="font-medium text-emerald-600 mt-0.5">{formatCurrency(viewTarget.paidAmount ?? 0)}</p></div>
@@ -663,7 +664,7 @@ export default function BillingOfficerInvoices() {
                 <p className="text-xs text-neutral-500">Invoice {payTarget.invoiceNumber || ''}</p>
                 <p className="text-sm font-semibold text-neutral-900 mt-0.5">Balance: {formatCurrency(invBalance(payTarget))}</p>
               </div>
-              <p className="text-sm text-neutral-600">{payTarget.patient?.name || payTarget.patientName || 'N/A'}</p>
+              <p className="text-sm text-neutral-600"><PatientName patient={payTarget.patient} fallbackName={payTarget.patientName} /></p>
             </div>
             <div>
               <label className={labelCls}>Payment Method</label>

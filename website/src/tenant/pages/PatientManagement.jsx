@@ -973,7 +973,7 @@ export default function PatientManagement() {
         onClose={() => setBulkOpen(false)}
         entityName="Patients"
         columns={[
-          { key: 'name', label: 'Name', required: true, example: 'Anita Desai' },
+          { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Anita Desai' },
           { key: 'phone', label: 'Phone', required: true, example: '+91 9876543210' },
           { key: 'email', label: 'Email', example: 'anita@example.com' },
           { key: 'gender', label: 'Gender', example: 'female' },

@@ -59,6 +59,22 @@ const registerClinicSchema = Joi.object({
   razorpaySignature: Joi.string().trim().max(200).allow('', null),
 });
 
+/** No-card trial signup — plan, trial length and payment are decided server-side. */
+const startTrialSchema = Joi.object({
+  clinicName: Joi.string().trim().min(2).max(200).required()
+    .messages({ 'any.required': 'Clinic name is required' }),
+  email: Joi.string().email().lowercase().trim().required()
+    .messages({ 'any.required': 'Email is required' }),
+  phone: Joi.string().trim().max(20).allow('', null),
+  adminName: Joi.string().trim().min(2).max(100).required()
+    .messages({ 'any.required': 'Admin name is required' }),
+  adminPassword: Joi.string().min(8).max(128).required()
+    .messages({
+      'any.required': 'Admin password is required',
+      'string.min': 'Password must be at least 8 characters',
+    }),
+}).options({ stripUnknown: true });
+
 const checkSlugSchema = Joi.object({
   slug: Joi.string().lowercase().trim().min(2).max(60)
     .pattern(/^[a-z0-9-]+$/)
@@ -71,5 +87,6 @@ const checkSlugSchema = Joi.object({
 
 module.exports = {
   registerClinicSchema,
+  startTrialSchema,
   checkSlugSchema,
 };

@@ -1,6 +1,7 @@
 import { PieChart, Pie, Cell, ResponsiveContainer } from 'recharts';
 import { CalendarDays } from 'lucide-react';
 import { DonutSkeleton } from './skeletons';
+import PanelError from './PanelError';
 
 const SEGMENTS = [
   { key: 'completed',  label: 'Completed',  color: '#4CA626' },
@@ -15,12 +16,12 @@ const PERIODS = [
   { key: 'last_3',     label: 'Last 3 Mo' },
 ];
 
-export default function AppointmentBreakdown({ data, loading, activePeriod, onPeriodChange }) {
+export default function AppointmentBreakdown({ data, loading, activePeriod, onPeriodChange, error, onRetry }) {
   // Only show skeleton on very first load (no data at all yet)
-  if (!data) return <DonutSkeleton />;
+  if (!data && !error) return <DonutSkeleton />;
 
-  const summary = data.summary || {};
-  const dataPoints = data.dataPoints || [];
+  const summary = data?.summary || {};
+  const dataPoints = data?.dataPoints || [];
 
   // Aggregate from dataPoints for the donut
   const totals = dataPoints.reduce(
@@ -83,7 +84,9 @@ export default function AppointmentBreakdown({ data, loading, activePeriod, onPe
         className="flex-1 flex flex-col items-center justify-center transition-opacity duration-300"
         style={{ opacity: loading ? 0.4 : 1, pointerEvents: loading ? 'none' : 'auto' }}
       >
-        {chartData.length > 0 ? (
+        {error && !loading ? (
+          <PanelError onRetry={onRetry} />
+        ) : chartData.length > 0 ? (
           <div className="relative">
             <ResponsiveContainer width={200} height={200}>
               <PieChart>
@@ -120,7 +123,7 @@ export default function AppointmentBreakdown({ data, loading, activePeriod, onPe
         )}
 
         {/* Legend */}
-        <div className="w-full mt-4 space-y-2">
+        {!(error && !loading) && <div className="w-full mt-4 space-y-2">
           {SEGMENTS.map((seg) => {
             const val = seg.key === 'upcoming' ? upcoming : totals[seg.key] || 0;
             const pct = grandTotal > 0 ? ((val / grandTotal) * 100).toFixed(1) : '0.0';
@@ -137,7 +140,7 @@ export default function AppointmentBreakdown({ data, loading, activePeriod, onPe
               </div>
             );
           })}
-        </div>
+        </div>}
       </div>
 
       {/* Completion rate bar */}

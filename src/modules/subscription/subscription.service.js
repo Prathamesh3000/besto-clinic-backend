@@ -20,7 +20,7 @@ const ApiError = require('../../utils/ApiError');
 const Clinic = require('../../models/platform/Clinic');
 const Subscription = require('../../models/platform/Subscription');
 const Plan = require('../../models/platform/Plan');
-const { SUBSCRIPTION_STATUS, SUBSCRIPTION_STATUS_LEGACY } = require('../../config/constants');
+const { SUBSCRIPTION_STATUS, SUBSCRIPTION_STATUS_LEGACY, TRIAL_READONLY_GRACE_DAYS } = require('../../config/constants');
 const pricingService = require('../../services/pricing.service');
 const logger = require('../../utils/logger');
 
@@ -681,10 +681,10 @@ async function processSubscriptionLifecycle() {
     errors: [],
   };
 
-  // 1. Expire trials
+  // 1. Expire trials — only after the read-only grace window has also elapsed.
   const expiredTrials = await Subscription.find({
     status: SUBSCRIPTION_STATUS.TRIAL,
-    trialEnd: { $lte: now },
+    trialEnd: { $lte: new Date(now.getTime() - TRIAL_READONLY_GRACE_DAYS * 24 * 60 * 60 * 1000) },
   });
 
   for (const sub of expiredTrials) {

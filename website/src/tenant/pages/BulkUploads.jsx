@@ -22,7 +22,7 @@ const BASE_ENTITIES = [
     description: 'Import doctor profiles with credentials, specialization, and branch assignment.',
     importFn: bulkImportDoctors,
     columns: [
-      { key: 'name', label: 'Name', required: true, example: 'Dr. Priya Sharma' },
+      { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Dr. Priya Sharma' },
       { key: 'email', label: 'Email', required: true, example: 'priya@clinic.com' },
       { key: 'phone', label: 'Phone', example: '+91 9876543210' },
       { key: 'password', label: 'Password', required: true, example: 'Doctor@123' },
@@ -40,7 +40,7 @@ const BASE_ENTITIES = [
     description: 'Import non-doctor staff members with roles and branch assignment.',
     importFn: bulkImportStaff,
     columns: [
-      { key: 'name', label: 'Name', required: true, example: 'Ravi Kumar' },
+      { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Ravi Kumar' },
       { key: 'email', label: 'Email', required: true, example: 'ravi@clinic.com' },
       { key: 'phone', label: 'Phone', example: '+91 9876543210' },
       { key: 'password', label: 'Password', required: true, example: 'Staff@123' },
@@ -56,7 +56,7 @@ const BASE_ENTITIES = [
     description: 'Import patient records with demographics and address details.',
     importFn: bulkImportPatients,
     columns: [
-      { key: 'name', label: 'Name', required: true, example: 'Anita Desai' },
+      { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Anita Desai' },
       { key: 'phone', label: 'Phone', required: true, example: '+91 9876543210' },
       { key: 'email', label: 'Email', example: 'anita@example.com' },
       { key: 'gender', label: 'Gender', example: 'female', options: [
@@ -83,7 +83,7 @@ const BASE_ENTITIES = [
     description: 'Import inventory items with stock levels, pricing, and supplier details.',
     importFn: bulkImportInventory,
     columns: [
-      { key: 'name', label: 'Name', required: true, example: 'Composite Resin Kit' },
+      { key: 'name', label: 'Name', required: true, minLength: 2, example: 'Composite Resin Kit' },
       { key: 'code', label: 'Code', required: true, example: 'CRK-001' },
       { key: 'category', label: 'Category', required: true, example: 'consumables', options: [
         { value: 'braces', label: 'Braces' },

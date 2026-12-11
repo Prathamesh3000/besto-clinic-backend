@@ -192,7 +192,7 @@ export default function Blog() {
               <p className="text-primary-100/80 text-lg max-w-xl mx-auto mb-8">
                 Join the clinics already using BestoClinic.
               </p>
-              <Btn variant="ctaWhite" to="/register">
+              <Btn variant="ctaWhite" to="/start-trial">
                 Start Free Trial <ArrowRight className="w-4 h-4 ml-2" />
               </Btn>
             </div>

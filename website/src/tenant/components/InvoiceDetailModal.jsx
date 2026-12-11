@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Modal, Spinner, ErrorAlert } from '../../platform/components/shared';
 import { getInvoicePayments } from '../api';
+import PatientName from './PatientName';
 
 const fmt = (n) =>
   Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -102,7 +103,7 @@ export default function InvoiceDetailModal({ open, onClose, invoice }) {
             <div className="flex items-center gap-4 mt-2 text-xs text-neutral-900/50">
               <span className="flex items-center gap-1">
                 <User className="h-3 w-3" />
-                {invoice.patient?.name || invoice.patientName || 'N/A'}
+                <PatientName patient={invoice.patient} fallbackName={invoice.patientName} />
               </span>
               <span className="flex items-center gap-1">
                 <Calendar className="h-3 w-3" />

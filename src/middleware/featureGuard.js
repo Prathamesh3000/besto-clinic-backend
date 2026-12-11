@@ -33,6 +33,21 @@ const featureFlagService = require('../services/featureFlag.service');
 const { getRedis } = require('../config/redis');
 const { TENANT_HEADER } = require('../config/constants');
 const logger = require('../utils/logger');
+const { classifyTrial, trialLockAt } = require('../utils/trialWindow');
+
+// Paths a locked / read-only clinic must still reach so it can pay and sign out.
+// Matched against the FULL path (baseUrl + path) so it behaves the same whether
+// the guard runs at the /api/v1 root or inside a mounted sub-router.
+const LOCK_EXEMPT_RE = /^\/api\/v\d+\/(subscriptions|auth)(\/|$)/i;
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function _fullPath(req) {
+  return `${req.baseUrl || ''}${req.path || ''}`;
+}
+
+function isLockExemptPath(req) {
+  return LOCK_EXEMPT_RE.test(_fullPath(req));
+}
 
 const SUBSCRIPTION_CACHE_TTL = 300; // 5 min
 
@@ -130,6 +145,46 @@ function moduleGuard(moduleKey) {
  * or falls back to the x-tenant-id header directly — allowing
  * this middleware to be applied globally before tenantResolver runs.
  */
+/**
+ * Evaluate a clinic's subscription for a request. Returns null when allowed,
+ * or an ApiError (403 SUBSCRIPTION_BLOCKED / SUBSCRIPTION_READ_ONLY) otherwise.
+ * `exempt` lets lock-exempt paths through; `isRead` lets read-only clinics read.
+ */
+async function _evaluateSubscription(slug, { exempt = false, isRead = false } = {}) {
+  const result = await _getSubscriptionStatus(slug);
+  if (!result) return ApiError.notFound('Clinic not found');
+
+  const trialState = classifyTrial({ status: result.status, trialEnd: result.trialEnd });
+
+  // Trial past its read-only grace but not yet cancelled by the cron: locked.
+  const lockedStatus = ['suspended', 'cancelled'].includes(result.status)
+    ? result.status
+    : (trialState === 'locked' ? 'cancelled' : null);
+
+  if (lockedStatus) {
+    if (exempt) return null;
+    const data = { code: 'SUBSCRIPTION_BLOCKED', subscriptionStatus: lockedStatus, reason: result.reason || null };
+    if (trialState === 'locked') data.lockedSince = trialLockAt(result.trialEnd).toISOString();
+    return ApiError.forbidden(
+      `Your clinic subscription is ${lockedStatus}. Please contact support or reactivate your subscription.`,
+      data,
+    );
+  }
+
+  if (trialState === 'readonly' && !isRead && !exempt) {
+    return ApiError.forbidden(
+      'Your free trial has ended. Your clinic is read-only — upgrade to continue making changes.',
+      {
+        code: 'SUBSCRIPTION_READ_ONLY',
+        subscriptionStatus: 'trial',
+        lockAt: trialLockAt(result.trialEnd).toISOString(),
+        reason: 'Your free trial has ended',
+      },
+    );
+  }
+  return null;
+}
+
 function subscriptionActive() {
   return async (req, _res, next) => {
     try {
@@ -137,25 +192,35 @@ function subscriptionActive() {
       const slug = req.tenantSlug || (req.headers[TENANT_HEADER] || '').trim().toLowerCase();
       if (!slug) return next(); // No tenant context — skip
 
-      const result = await _getSubscriptionStatus(slug);
-
-      if (!result) {
-        return next(ApiError.notFound('Clinic not found'));
-      }
-
-      const blocked = ['suspended', 'cancelled'];
-      if (blocked.includes(result.status)) {
-        return next(
-          ApiError.forbidden(
-            `Your clinic subscription is ${result.status}. Please contact support or reactivate your subscription.`,
-            { code: 'SUBSCRIPTION_BLOCKED', subscriptionStatus: result.status, reason: result.reason || null },
-          ),
-        );
-      }
-
-      next();
+      const err = await _evaluateSubscription(slug, {
+        exempt: isLockExemptPath(req),
+        isRead: READ_METHODS.has(req.method),
+      });
+      next(err || undefined);
     } catch (err) {
       logger.error('subscriptionActive() error: %s', err.message);
+      next(err);
+    }
+  };
+}
+
+/**
+ * For writes that create users in a tenant DB via routes the global gate skips
+ * (/auth/*, /public/register ...): throw the same 403 as the gate if the clinic
+ * is read-only / locked / cancelled / suspended.
+ */
+async function assertClinicWritable(slug) {
+  const err = await _evaluateSubscription(slug, { exempt: false, isRead: false });
+  if (err) throw err;
+}
+
+/** Route middleware form of assertClinicWritable (uses req.tenantSlug). */
+function clinicWritableGuard() {
+  return async (req, _res, next) => {
+    try {
+      if (req.tenantSlug) await assertClinicWritable(req.tenantSlug);
+      next();
+    } catch (err) {
       next(err);
     }
   };
@@ -202,7 +267,7 @@ async function _getSubscriptionStatus(slug) {
 
   const Clinic = mongoose.model('Clinic');
   const clinic = await Clinic.findOne({ slug, deletedAt: null })
-    .select('subscription.status suspensionReason')
+    .select('subscription.status subscription.trialEndsAt suspensionReason')
     .lean();
 
   if (!clinic) return null;
@@ -210,6 +275,7 @@ async function _getSubscriptionStatus(slug) {
   const result = {
     status: clinic.subscription?.status || 'cancelled',
     reason: clinic.suspensionReason || null,
+    trialEnd: clinic.subscription?.trialEndsAt ? new Date(clinic.subscription.trialEndsAt).toISOString() : null,
   };
 
   await redis.set(cacheKey, JSON.stringify(result), 'EX', SUBSCRIPTION_CACHE_TTL);
@@ -300,4 +366,4 @@ async function invalidateClinicFeatureCache(slug, featureKey) {
   }
 }
 
-module.exports = { featureGuard, moduleGuard, subscriptionActive, invalidateSubscriptionCache, clinicFeatureGuard, invalidateClinicFeatureCache };
+module.exports = { assertClinicWritable, clinicWritableGuard, featureGuard, moduleGuard, subscriptionActive, invalidateSubscriptionCache, clinicFeatureGuard, invalidateClinicFeatureCache };

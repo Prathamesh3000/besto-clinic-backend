@@ -7,6 +7,7 @@ import {
   TYPE_CONFIG, SOURCE_STYLES,
 } from './appointment-constants';
 import { displayTime } from '../../../utils/fakeUtcTime';
+import PatientName from '../PatientName';
 
 // ─── Appointment Card ────────────────────────────────────
 function AppointmentCard({ appointment, onClick }) {
@@ -28,7 +29,7 @@ function AppointmentCard({ appointment, onClick }) {
           <div className="w-7 h-7 rounded-full bg-primary-50 flex items-center justify-center text-primary-600 text-[11px] font-bold shrink-0">
             {a.patient?.name?.charAt(0) || '?'}
           </div>
-          <p className="text-sm font-medium text-neutral-900 truncate">{a.patient?.name || 'Unknown'}</p>
+          <p className="text-sm font-medium text-neutral-900 truncate"><PatientName patient={a.patient} /></p>
         </div>
         <span className="text-[11px] text-neutral-400 whitespace-nowrap">{time}</span>
       </div>

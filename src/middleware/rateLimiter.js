@@ -80,4 +80,4 @@ function tenantLimiter() {
   });
 }
 
-module.exports = { globalLimiter, authLimiter, tenantLimiter };
+module.exports = { globalLimiter, authLimiter, tenantLimiter, createLimiter };

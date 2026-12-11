@@ -91,7 +91,7 @@ const clinicSchema = new mongoose.Schema(
     /** How this clinic was registered */
     registrationSource: {
       type: String,
-      enum: ['platform_admin', 'self_service'],
+      enum: ['platform_admin', 'self_service', 'self_service_trial'],
       default: 'platform_admin',
     },
 
@@ -159,6 +159,25 @@ const clinicSchema = new mongoose.Schema(
       uppercase: true,
       trim: true,
       match: [/^[A-Z0-9_-]+$/, 'Referral code must contain only uppercase letters, numbers, hyphens, underscores'],
+    },
+
+    /**
+     * Sales follow-up tracking for free / trial signups (platform-owner CRM).
+     * Never exposed to the clinic itself.
+     */
+    lead: {
+      stage: {
+        type: String,
+        enum: ['new', 'contacted', 'interested', 'converted', 'lost'],
+        default: 'new',
+      },
+      nextFollowUpAt: { type: Date, default: null },
+      lastContactedAt: { type: Date, default: null },
+      notes: [{
+        text: { type: String, trim: true, maxlength: 1000, required: true },
+        by: { type: String, trim: true },
+        at: { type: Date, default: Date.now },
+      }],
     },
 
     /** SaaS subscription info (denormalised from Subscription doc) */

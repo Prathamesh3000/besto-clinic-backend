@@ -8,7 +8,7 @@ import {
   LayoutDashboard, Building2, CreditCard, Tag,
   ToggleLeft, Users, ChevronLeft, LogOut, Menu,
   DollarSign, BarChart3, Wrench, Search, Bell, Activity,
-  ChevronDown, Settings, User, Monitor, ScanLine, Briefcase,
+  ChevronDown, Settings, User, Monitor, ScanLine, Briefcase, UserPlus,
 } from 'lucide-react';
 
 const navGroups = [
@@ -22,6 +22,7 @@ const navGroups = [
     label: 'Management',
     items: [
       { to: '/platform/tenants', icon: Building2, label: 'Tenants' },
+      { to: '/platform/leads', icon: UserPlus, label: 'Leads' },
       { to: '/platform/plans', icon: CreditCard, label: 'Plans' },
       { to: '/platform/custom-plan-builder', icon: Wrench, label: 'Plan Builder' },
     ],
