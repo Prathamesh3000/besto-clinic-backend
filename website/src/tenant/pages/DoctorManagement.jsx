@@ -10,9 +10,10 @@ import {
 } from '../../platform/components/shared';
 import {
   Search, Stethoscope, Users, Plus, Pencil, UserX,
-  CheckCircle2, XCircle, Building2, Globe, Star, Eye, CalendarClock, Upload,
+  CheckCircle2, XCircle, Building2, Globe, Star, Eye, CalendarClock, Upload, ShieldCheck,
 } from 'lucide-react';
 import DoctorScheduleModal from '../components/DoctorScheduleModal';
+import DoctorPermissionsModal from '../components/DoctorPermissionsModal';
 import { useHighlightFromUrl } from '../../hooks/useHighlightFromUrl';
 import DoctorDetailDrawer from '../components/DoctorDetailDrawer';
 
@@ -111,6 +112,7 @@ export default function DoctorManagement() {
 
   // ─── Bulk upload ─────────────────────────────
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [permDoctor, setPermDoctor] = useState(null);
 
   // ─── Fetch lookup data ───────────────────────
   useEffect(() => {
@@ -323,6 +325,12 @@ export default function DoctorManagement() {
             className="p-2 rounded-lg hover:bg-primary-50 text-neutral-400 hover:text-primary-600 transition" title="Schedule">
             <CalendarClock className="h-4 w-4" />
           </button>
+          <Can permission="user:update">
+            <button onClick={(e) => { e.stopPropagation(); setPermDoctor(r); }}
+              className={`p-2 rounded-lg transition ${r.extraPermissions?.length ? 'bg-primary-50 text-primary-600' : 'hover:bg-primary-50 text-neutral-400 hover:text-primary-600'}`} title="Permissions">
+              <ShieldCheck className="h-4 w-4" />
+            </button>
+          </Can>
           <button onClick={(e) => { e.stopPropagation(); openEditModal(r); }}
             className="p-2 rounded-lg hover:bg-neutral-100 text-neutral-400 hover:text-primary-600 transition" title="Edit">
             <Pencil className="h-4 w-4" />
@@ -526,6 +534,13 @@ export default function DoctorManagement() {
           </div>
         </form>
       </Modal>
+
+      <DoctorPermissionsModal
+        open={!!permDoctor}
+        doctor={permDoctor}
+        onClose={() => setPermDoctor(null)}
+        onSaved={() => { setPermDoctor(null); fetchDoctors?.(); }}
+      />
 
       {/* ── Feature Toggle Confirmation ─────────────── */}
       <Modal open={featureConfirmOpen} onClose={cancelFeatureConfirm}

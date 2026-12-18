@@ -250,13 +250,16 @@ async function validateBookingTime(doctorId, scheduledAt, duration, tenantSlug, 
   const dateStr = bookingStart.toISOString().slice(0, 10);
   const dayOfWeek = DAYS[bookingStart.getUTCDay()];
   const dayStart = new Date(`${dateStr}T00:00:00.000Z`);
+  const dayEnd = new Date(`${dateStr}T23:59:59.999Z`);
 
   // 1. Check leaves
+  // Leave and holiday records are whole days stored at midnight, so compare against the
+  // whole booking day (a one-day record has endDate = 00:00 and must still cover 11:00).
   const DoctorLeave = conn.model('DoctorLeave');
   const leaveFilter = {
     doctor: new ObjectId(doctorId),
-    startDate: { $lte: bookingEnd },
-    endDate: { $gte: bookingStart },
+    startDate: { $lte: dayEnd },
+    endDate: { $gte: dayStart },
     status: 'approved',
   };
   if (branchId) {
@@ -272,8 +275,8 @@ async function validateBookingTime(doctorId, scheduledAt, duration, tenantSlug, 
   const holidayFilter = {
     isActive: true,
     deletedAt: null,
-    startDate: { $lte: bookingEnd },
-    endDate: { $gte: bookingStart },
+    startDate: { $lte: dayEnd },
+    endDate: { $gte: dayStart },
   };
   if (branchId) {
     holidayFilter.$or = [{ branches: { $size: 0 } }, { branches: { $exists: false } }, { branches: new ObjectId(branchId) }];

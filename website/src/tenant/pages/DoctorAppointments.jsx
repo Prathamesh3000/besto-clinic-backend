@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   CalendarDays, List, Clock, LayoutGrid, Columns3,
   CalendarCheck, CalendarClock, CheckCircle2, XCircle,
-  ChevronLeft, ChevronRight, Search,
+  ChevronLeft, ChevronRight, Search, Plus,
 } from 'lucide-react';
 import { useTenantAuth } from '../TenantAuthContext';
 import { getDoctorStats, listAppointments } from '../api';
@@ -18,6 +18,8 @@ import AppointmentListView from '../components/appointments/AppointmentListView'
 import AppointmentTimelineView from '../components/appointments/AppointmentTimelineView';
 import AppointmentBoardView from '../components/appointments/AppointmentBoardView';
 import AppointmentDrawer from '../components/appointments/AppointmentDrawer';
+import AppointmentCreateModal from '../components/appointments/AppointmentCreateModal';
+import Can from '../components/Can';
 import {
   cardCls, cardHover, btnPrimary, btnSecondary,
   StatCard, StatCardSkeleton, PageHeader, FilterPill,
@@ -57,6 +59,8 @@ export default function DoctorAppointments() {
   const [stats, setStats] = useState(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [showCreate, setShowCreate] = useState(false);
+  const [prefill, setPrefill] = useState({ date: null, time: null });
 
   // Drawer state
   const [drawerApptId, setDrawerApptId] = useState(null);
@@ -126,6 +130,21 @@ export default function DoctorAppointments() {
     setDrawerApptId(appt?._id || appt?.id || appt);
   }, []);
 
+  const handleSlotClick = useCallback(({ date, startTime }) => {
+    setPrefill({ date, time: startTime });
+    setShowCreate(true);
+  }, []);
+
+  const handleCreated = useCallback(() => {
+    setShowCreate(false);
+    setPrefill({ date: null, time: null });
+    setRefreshKey((k) => k + 1);
+    getDoctorStats().then((res) => {
+      const d = res?.data || res;
+      setStats({ today: d.todayTotal ?? 0, week: d.weekTotal ?? 0, completed: d.todayCompleted ?? 0, booked: d.patientsThisMonth ?? 0 });
+    }).catch(() => {});
+  }, []);
+
   const handleApptUpdated = useCallback(() => {
     setRefreshKey((k) => k + 1);
   }, []);
@@ -168,6 +187,13 @@ export default function DoctorAppointments() {
       <PageHeader
         title="My Appointments"
         subtitle={now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        actions={(
+          <Can permission="appointment:create">
+            <button onClick={() => { setPrefill({ date: null, time: null }); setShowCreate(true); }} className={`${btnPrimary} flex items-center gap-2`}>
+              <Plus className="h-4 w-4" /> New Appointment
+            </button>
+          </Can>
+        )}
       />
 
       {/* ── Stat Cards ─────────────────────────────── */}
@@ -237,6 +263,7 @@ export default function DoctorAppointments() {
           <AppointmentCalendarView
             filters={filters}
             onSelectAppointment={handleSelectAppointment}
+            onSlotClick={handleSlotClick}
             refreshKey={refreshKey}
             fillHeight
           />
@@ -284,6 +311,15 @@ export default function DoctorAppointments() {
         onUpdated={handleApptUpdated}
         canConsult
         userRole="doctor"
+      />
+
+      <AppointmentCreateModal
+        open={showCreate}
+        onClose={() => { setShowCreate(false); setPrefill({ date: null, time: null }); }}
+        onCreated={handleCreated}
+        prefillDate={prefill.date}
+        prefillTime={prefill.time}
+        doctorSelf={{ id: userId, name: user?.name }}
       />
     </div>
   );

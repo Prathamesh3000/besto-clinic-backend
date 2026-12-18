@@ -6,6 +6,7 @@ const logger = require('../../utils/logger');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { notifyAndEmit } = require('../../utils/notifyAndEmit');
 const { INVOICE_STATUS } = require('../../config/constants');
+const { doctorLabel } = require('../../utils/messageFormat');
 
 function createAutoInvoiceWorker() {
   const worker = new Worker(
@@ -46,7 +47,7 @@ function createAutoInvoiceWorker() {
       const consultFee = doctor?.consultationFee || 0;
       if (consultFee > 0) {
         items.push({
-          description: `Consultation — Dr. ${doctor?.name || 'Doctor'}`,
+          description: `Consultation — ${doctorLabel(doctor?.name)}`,
           quantity: 1,
           unitPrice: consultFee,
           discount: 0,
@@ -184,7 +185,7 @@ function createAutoInvoiceWorker() {
         await notifyAndEmit({
           recipient: staff._id,
           title: hasZeroPriceItems ? 'Draft Invoice Needs Review' : 'Invoice Sent to Patient',
-          message: `An invoice (₹${totalAmount.toFixed(2)}) for ${patient?.name || 'a patient'} has been auto-generated after consultation with Dr. ${doctor?.name || 'Doctor'}.${reviewNote}`,
+          message: `An invoice (₹${totalAmount.toFixed(2)}) for ${patient?.name || 'a patient'} has been auto-generated after consultation with ${doctorLabel(doctor?.name)}.${reviewNote}`,
           type: 'payment',
           metadata: { invoiceId: invoice._id, appointmentId },
         }, tenantSlug);
@@ -195,7 +196,7 @@ function createAutoInvoiceWorker() {
         await notifyAndEmit({
           recipient: patient.user,
           title: 'Invoice Ready',
-          message: `Your invoice of ₹${totalAmount.toFixed(2)} from your consultation with Dr. ${doctor?.name || 'Doctor'} is ready. You can pay from the app.`,
+          message: `Your invoice of ₹${totalAmount.toFixed(2)} from your consultation with ${doctorLabel(doctor?.name)} is ready. You can pay from the app.`,
           type: 'payment',
           metadata: { invoiceId: invoice._id, appointmentId },
         }, tenantSlug);

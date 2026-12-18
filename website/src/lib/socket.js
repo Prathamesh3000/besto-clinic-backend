@@ -92,7 +92,7 @@ export function initSocket() {
     .replace('/api/v1', '');
 
   socket = io(serverUrl, {
-    transports: ['websocket'],
+    transports: ['websocket', 'polling'],
     auth: { token, tenantSlug: tenantSlug || undefined },
     reconnection: true,
     reconnectionAttempts: 10,

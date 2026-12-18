@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
-import { tenantLogin as apiLogin, lookupEmail as apiLookupEmail, tenantLoginByClinicId as apiLoginByClinicId } from './api';
+import { tenantLogin as apiLogin, lookupEmail as apiLookupEmail, tenantLoginByClinicId as apiLoginByClinicId, getMyPermissions } from './api';
 
 function isTokenExpired(token) {
   try {
@@ -65,6 +65,15 @@ export function TenantAuthProvider({ children }) {
         const storedClinic = localStorage.getItem('tenant_clinic');
         if (storedClinic) setClinic(JSON.parse(storedClinic));
       } catch { /* ignore parse errors */ }
+      // Pick up permission changes an admin made since this session started
+      // (e.g. extra permissions granted to one doctor) without forcing a re-login.
+      getMyPermissions().then((res) => {
+        const fresh = res?.data?.permissions;
+        if (Array.isArray(fresh)) {
+          setPermissions(fresh);
+          localStorage.setItem('tenant_permissions', JSON.stringify(fresh));
+        }
+      }).catch(() => {});
     } else {
       localStorage.removeItem('tenant_token');
       localStorage.removeItem('tenant_user');

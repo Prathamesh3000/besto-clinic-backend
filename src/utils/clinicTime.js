@@ -50,7 +50,17 @@ function clinicDayRange(date = new Date()) {
   };
 }
 
+/**
+ * "Now" on the clinic wall clock, expressed in the fake-UTC convention used
+ * for appointment times (clinic local time stored with a Z). Compare this —
+ * never a real `new Date()` — against `scheduledAt`.
+ */
+function clinicNowFakeUtc(date = new Date()) {
+  return new Date(date.getTime() + CLINIC_TZ_OFFSET_MS);
+}
+
 module.exports = {
+  clinicNowFakeUtc,
   CLINIC_TZ,
   CLINIC_TZ_OFFSET_MS,
   clinicParts,

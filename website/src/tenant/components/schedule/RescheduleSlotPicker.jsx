@@ -30,7 +30,8 @@ export default function RescheduleSlotPicker({ appointment, doctorId, branchId, 
 
   const handleConfirm = () => {
     if (customMode && customDate && customTime) {
-      onConfirm(new Date(`${customDate}T${customTime}:00`).toISOString());
+      // Stored times are clinic wall time with a Z suffix (fake UTC): no timezone conversion.
+      onConfirm(`${customDate}T${customTime}:00.000Z`);
     } else if (selectedSlot) {
       onConfirm(selectedSlot.scheduledAt);
     }

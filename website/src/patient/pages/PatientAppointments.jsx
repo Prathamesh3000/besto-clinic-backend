@@ -6,22 +6,31 @@ import {
   CheckCircle2, XCircle, CalendarDays, ChevronRight,
   ArrowRight, Phone, Stethoscope, MapPin, Timer,
   Filter, RefreshCw, AlertCircle, Calendar, Shield,
-  Sparkles, MousePointerClick, BellRing, PhoneCall, Zap, FileText,
+  Sparkles, MousePointerClick, BellRing, PhoneCall, Zap, FileText, Star,
 } from 'lucide-react';
 import {
   listPatientAppointments, cancelPatientAppointment,
-  rescheduleAppointment, confirmAttendance, getPortalDashboard,
+  rescheduleAppointment, confirmAttendance, getPortalDashboard, listPatientReviews,
 } from '../api';
 import { useSafePatientAuth } from '../../hooks/useSafeAuth';
 import { Modal, ConfirmDialog, Pagination } from '../../platform/components/shared';
 import BookingWizardModal from '../components/BookingWizardModal';
 import BookingIntentHub from '../components/BookingIntentHub';
+import ReviewModal from '../components/ReviewModal';
 import { usePresence } from '../../lib/telemedicine/usePresence';
 import { PresenceChip } from '../../lib/telemedicine/PresenceChip';
 import { callLife, emergencyBus, initSocket } from '../../lib/socket';
 import { stripDrPrefix } from '../../utils/doctorName';
+import { calendarDaysUntil } from '../utils/dayLabel';
 
 /* ─── helpers ──────────────────────────────────── */
+
+// Appointment times are fake UTC (clinic wall time with a Z), so 'now' must be the
+// browser's local wall-clock time with a Z, not the real UTC instant.
+function clinicNowFakeUtcIso() {
+  const d = new Date();
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds())).toISOString();
+}
 
 const PAGE = 12;
 
@@ -39,12 +48,11 @@ function timeAgo(date) {
 
 function relativeDay(date) {
   const d = new Date(date);
-  const now = new Date();
-  const diff = Math.ceil((d.setHours(0, 0, 0, 0) - now.setHours(0, 0, 0, 0)) / 86400000);
+  const diff = calendarDaysUntil(date);
   if (diff === 0) return 'Today';
   if (diff === 1) return 'Tomorrow';
   if (diff === -1) return 'Yesterday';
-  if (diff > 0 && diff <= 6) return d.toLocaleDateString('en-IN', { weekday: 'long' });
+  if (diff > 0 && diff <= 6) return d.toLocaleDateString('en-IN', { weekday: 'long', timeZone: 'UTC' });
   return null;
 }
 
@@ -163,6 +171,18 @@ export default function PatientAppointments() {
   // confirm attendance
   const [confirmingId, setConfirmingId] = useState(null);
 
+  // reviews
+  const [reviewAppt, setReviewAppt] = useState(null);
+  const [reviewedIds, setReviewedIds] = useState(() => new Set());
+  const fetchReviewed = useCallback(async () => {
+    if (!activePatientId) return;
+    try {
+      const res = await listPatientReviews(activePatientId, { limit: 100 });
+      setReviewedIds(new Set((res.data || []).map((r) => String(r.appointment?._id || r.appointment))));
+    } catch { /* leave empty; server rejects duplicates */ }
+  }, [activePatientId]);
+  useEffect(() => { fetchReviewed(); }, [fetchReviewed]);
+
   // toast
   const [toast, setToast] = useState(null);
 
@@ -174,17 +194,17 @@ export default function PatientAppointments() {
     try {
       const p = { page, limit: PAGE };
       if (view === 'upcoming') {
-        p.from = new Date().toISOString();
+        p.from = clinicNowFakeUtcIso();
         p.statusNin = 'cancelled,completed,no_show';
       } else if (view === 'past') {
-        p.to = new Date().toISOString();
+        p.to = clinicNowFakeUtcIso();
         p.statusNin = 'cancelled';
       } else {
         p.status = 'cancelled';
       }
       const res = await listPatientAppointments(activePatientId, p);
       setItems(res.data || []);
-      setTotal(res.total || res.pagination?.total || 0);
+      setTotal(res.meta?.total ?? res.total ?? res.pagination?.total ?? 0);
     } catch {
       setItems([]);
     } finally {
@@ -954,7 +974,8 @@ export default function PatientAppointments() {
                                   )}
                                 </div>
                                 <p className="text-xs text-neutral-500 truncate">
-                                  {appt.doctor?.specialization || appt.type?.replace(/_/g, ' ')}
+                                  {[appt.doctor?.department?.name, appt.doctor?.specialization]
+                                    .filter((v, i, a) => v && a.indexOf(v) === i).join(' · ') || appt.type?.replace(/_/g, ' ')}
                                 </p>
                               </div>
 
@@ -977,10 +998,10 @@ export default function PatientAppointments() {
                                   {appt.duration}m
                                 </span>
                               )}
-                              {appt.doctor?.branch?.name && (
+                              {(appt.branch?.name || appt.doctor?.branch?.name) && (
                                 <span className="inline-flex items-center gap-1">
                                   <MapPin className="h-3 w-3 text-neutral-400" />
-                                  {appt.doctor.branch.name}
+                                  {appt.branch?.name || appt.doctor.branch.name}
                                 </span>
                               )}
                               {appt.type === 'teleconsult' && (
@@ -1055,6 +1076,15 @@ export default function PatientAppointments() {
 
                             <span className="flex-1" />
 
+                            {appt.status === 'completed' && !reviewedIds.has(String(appt._id)) && (
+                              <button
+                                onClick={() => setReviewAppt(appt)}
+                                className="h-8 px-3 text-xs font-medium text-amber-700 hover:bg-amber-50 rounded-lg transition-all flex items-center gap-1"
+                              >
+                                <Star className="h-3 w-3" />
+                                Rate your visit
+                              </button>
+                            )}
                             {appt.status === 'completed' && (
                               <button
                                 onClick={() => navigate(`/patient/consultation/${appt._id}`)}
@@ -1091,6 +1121,18 @@ export default function PatientAppointments() {
           ))}
         </div>
       )}
+
+      <ReviewModal
+        open={!!reviewAppt}
+        onClose={() => setReviewAppt(null)}
+        appointment={reviewAppt}
+        patientId={activePatientId}
+        onSubmitted={(a) => {
+          setReviewedIds((prev) => new Set(prev).add(String(a._id)));
+          setToast({ ok: true, msg: 'Thanks for your review!' });
+          fetchReviewed();
+        }}
+      />
 
       {/* Pagination */}
       {total > PAGE && (

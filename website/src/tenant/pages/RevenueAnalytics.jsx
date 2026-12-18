@@ -19,24 +19,27 @@ const labelCls = 'block text-xs font-semibold text-neutral-500 mb-1.5';
 const formatINR = (n) => '₹' + (n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 });
 const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-/** Convert a period key (today/week/month/quarter/year) to { from, to } date range. */
+/** Local calendar date as YYYY-MM-DD (toISOString() would give the UTC date). */
+const localDate = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Convert a period key (today/week/month/quarter/year) to { from, to } local date range. */
 function periodToDateRange(periodKey) {
   const now = new Date();
-  const to = now.toISOString().split('T')[0];
+  const to = localDate(now);
   let from;
   switch (periodKey) {
     case 'today': from = to; break;
     case 'week': {
       const d = new Date(now); d.setDate(d.getDate() - d.getDay());
-      from = d.toISOString().split('T')[0]; break;
+      from = localDate(d); break;
     }
     case 'quarter': {
-      const q = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1);
-      from = q.toISOString().split('T')[0]; break;
+      from = localDate(new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3, 1)); break;
     }
     case 'year': from = `${now.getFullYear()}-01-01`; break;
     default: { // 'month'
-      from = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0]; break;
+      from = localDate(new Date(now.getFullYear(), now.getMonth(), 1)); break;
     }
   }
   return { from, to };
@@ -62,6 +65,7 @@ const STAT_CFG = [
   { key: 'collected', title: 'Collected Amount', icon: TrendingUp },
   { key: 'outstanding', title: 'Outstanding', icon: AlertTriangle },
   { key: 'refunds', title: 'Refunds / Credits', icon: TrendingDown },
+  { key: 'collectedToday', title: 'Collected Today', icon: Clock },
 ];
 
 const PALETTE = [
@@ -69,6 +73,7 @@ const PALETTE = [
   { icon: 'bg-primary-100 text-primary-600', value: 'text-primary-700' },
   { icon: 'bg-amber-100 text-amber-600', value: 'text-amber-700' },
   { icon: 'bg-red-100 text-red-600', value: 'text-red-700' },
+  { icon: 'bg-emerald-100 text-emerald-600', value: 'text-emerald-700' },
 ];
 
 /* ─── Section wrapper ───────────────────────────── */
@@ -182,7 +187,7 @@ export default function RevenueAnalytics() {
   const collected = totals.totalCollected || 0;
   const outstandingAmt = totals.totalOutstanding || 0;
   const refunds = totals.totalRefunded || 0;
-  const statValues = { totalRevenue, collected, outstanding: outstandingAmt, refunds };
+  const statValues = { totalRevenue, collected, outstanding: outstandingAmt, refunds, collectedToday: revenue?.today || 0 };
 
   // Branch name lookup from branches dropdown data
   const branchMap = {};
@@ -235,7 +240,7 @@ export default function RevenueAnalytics() {
       {error && <ErrorAlert message={error} />}
 
       {/* Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {STAT_CFG.map((cfg, i) => {
           const pal = PALETTE[i];
           const Icon = cfg.icon;

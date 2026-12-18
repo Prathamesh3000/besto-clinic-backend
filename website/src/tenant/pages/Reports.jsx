@@ -1,6 +1,6 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { Spinner, ErrorAlert, TabBar } from '../../platform/components/shared';
-import { getDashboard } from '../api';
+import { getReportsSummary } from '../api';
 import {
   BarChart3, DollarSign, Users, CalendarDays, Star, TrendingUp,
   Activity, ClipboardCheck, UserCheck, FileText, PieChart as PieIcon,
@@ -13,7 +13,7 @@ const cardCls = 'bg-white rounded-2xl border border-neutral-200 shadow-[var(--sh
 const STAT_CFG = [
   { key: 'revenue',      title: 'Monthly Revenue',    icon: DollarSign },
   { key: 'patients',     title: 'Total Patients',     icon: Users },
-  { key: 'appointments', title: "Today's Appointments", icon: CalendarDays },
+  { key: 'appointments', title: 'Appointments This Month', icon: CalendarDays },
   { key: 'rating',       title: 'Average Rating',     icon: Star },
 ];
 const PALETTE = [
@@ -81,16 +81,6 @@ try {
   // recharts not available — fallback is used below
 }
 
-// ── Sample monthly data (used when API doesn't return chart data) ──
-const SAMPLE_MONTHS = [
-  { month: 'Jan', revenue: 42000, patients: 120, appointments: 340 },
-  { month: 'Feb', revenue: 48000, patients: 135, appointments: 380 },
-  { month: 'Mar', revenue: 51000, patients: 142, appointments: 410 },
-  { month: 'Apr', revenue: 46000, patients: 128, appointments: 365 },
-  { month: 'May', revenue: 55000, patients: 155, appointments: 430 },
-  { month: 'Jun', revenue: 60000, patients: 168, appointments: 460 },
-];
-
 const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'financial', label: 'Financial' },
@@ -120,6 +110,10 @@ function MetricCard({ icon: Icon, label, value, sub, color = 'primary' }) {
       {sub && <p className="text-[11px] text-neutral-400 mt-1">{sub}</p>}
     </div>
   );
+}
+
+function EmptyState() {
+  return <p className="text-sm text-neutral-400 text-center py-8">No data available yet.</p>;
 }
 
 // ── Section wrapper ──────────────────────────────────────────
@@ -153,7 +147,7 @@ export default function Reports() {
     (async () => {
       try {
         setLoading(true);
-        const res = await getDashboard();
+        const res = await getReportsSummary();
         setData(res.data || res);
       } catch (err) {
         setError(err.message || 'Failed to load report data');
@@ -167,20 +161,24 @@ export default function Reports() {
   if (error) return <ErrorAlert message={error} />;
 
   const stats = data?.stats || data || {};
-  const totalRevenue = stats.revenueThisMonth ?? stats.totalRevenue ?? stats.revenue ?? 0;
-  const totalPatients = stats.totalPatients ?? stats.patients ?? 0;
-  const totalAppointments = stats.todayAppointments ?? stats.totalAppointments ?? stats.appointments ?? 0;
-  const avgRating = stats.averageRating ?? stats.avgRating ?? 0;
-  const completionRate = stats.completionRate ?? stats.appointmentCompletionRate ?? 0;
-  const cancelRate = stats.cancellationRate ?? 0;
+  const totalRevenue = stats.revenueThisMonth ?? 0;
+  const totalPatients = stats.totalPatients ?? 0;
+  const monthlyData = Array.isArray(stats.monthlyData) ? stats.monthlyData : [];
+  const lastMonth = monthlyData[monthlyData.length - 1];
+  const monthAppointments = lastMonth?.appointments ?? 0;
+  const totalAppointments = stats.totalAppointments ?? 0;
+  const avgRating = stats.averageRating ?? 0;
+  const completionRate = stats.completionRate;
+  const cancelRate = stats.cancellationRate;
   const pendingInvoices = stats.pendingInvoices ?? 0;
   const paidInvoices = stats.paidInvoices ?? 0;
-  const monthlyData = data?.monthlyData || data?.chartData || stats.monthlyData || stats.chartData || SAMPLE_MONTHS;
+  // null = no data behind the figure, show '--' (0 is a real value)
+  const pctText = (v) => (v === null || v === undefined ? '--' : `${v}%`);
 
   const statDisplayValues = {
     revenue: formatCurrency(totalRevenue),
     patients: totalPatients.toLocaleString('en-IN'),
-    appointments: totalAppointments.toLocaleString('en-IN'),
+    appointments: monthAppointments.toLocaleString('en-IN'),
     rating: avgRating ? `${Number(avgRating).toFixed(1)} / 5` : 'N/A',
   };
 
@@ -232,19 +230,21 @@ export default function Reports() {
               Revenue, patient volume, and appointment metrics are aggregated from all branches.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <MetricCard icon={TrendingUp} label="Revenue Growth" value={stats.revenueTrend ? `${stats.revenueTrend}%` : '--'} sub="vs. previous period" color="green" />
-              <MetricCard icon={UserCheck} label="Patient Retention" value={stats.retentionRate ? `${stats.retentionRate}%` : '--'} sub="returning patients" color="primary" />
-              <MetricCard icon={ClipboardCheck} label="Completion Rate" value={completionRate ? `${completionRate}%` : '--'} sub="appointments completed" color="blue" />
+              <MetricCard icon={TrendingUp} label="Revenue Growth" value={stats.revenueTrend === null || stats.revenueTrend === undefined ? '--' : `${stats.revenueTrend > 0 ? '+' : ''}${stats.revenueTrend}%`} sub="this month vs. last month" color="green" />
+              <MetricCard icon={UserCheck} label="Patient Retention" value={pctText(stats.retentionRate)} sub="patients with 2+ completed visits" color="primary" />
+              <MetricCard icon={ClipboardCheck} label="Completion Rate" value={pctText(completionRate)} sub="appointments completed" color="blue" />
             </div>
           </Section>
 
           <Section title="Monthly Trend" delay={300}>
-            <ChartComponent
-              data={monthlyData}
-              dataKey="revenue"
-              labelKey="month"
-              color="bg-primary-500"
-            />
+            {monthlyData.length === 0 ? <EmptyState /> : (
+              <ChartComponent
+                data={monthlyData}
+                dataKey="revenue"
+                labelKey="month"
+                color="bg-primary-500"
+              />
+            )}
           </Section>
         </div>
       )}
@@ -285,8 +285,8 @@ export default function Reports() {
                   <tr className="border-b border-neutral-200 bg-neutral-50">
                     <th className="text-left py-3 px-4 text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Month</th>
                     <th className="text-right py-3 px-4 text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Revenue</th>
-                    <th className="text-right py-3 px-4 text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Patients</th>
-                    <th className="text-right py-3 px-4 text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Avg / Patient</th>
+                    <th className="text-right py-3 px-4 text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">New Patients</th>
+                    <th className="text-right py-3 px-4 text-[11px] font-semibold text-neutral-500 uppercase tracking-wider">Avg / New Patient</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -313,21 +313,21 @@ export default function Reports() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricCard
               icon={CalendarDays}
-              label="Total Appointments"
+              label="Appointments (6 months)"
               value={totalAppointments.toLocaleString('en-IN')}
               color="blue"
             />
             <MetricCard
               icon={ClipboardCheck}
               label="Completion Rate"
-              value={completionRate ? `${completionRate}%` : '--'}
+              value={pctText(completionRate)}
               sub="appointments completed successfully"
               color="green"
             />
             <MetricCard
               icon={Activity}
               label="Cancellation Rate"
-              value={cancelRate ? `${cancelRate}%` : '--'}
+              value={pctText(cancelRate)}
               sub="appointments cancelled"
               color="red"
             />
@@ -349,7 +349,7 @@ export default function Reports() {
             />
           </Section>
 
-          <Section title="Patient Volume by Month" delay={300}>
+          <Section title="New Patients by Month" delay={300}>
             <ChartComponent
               data={monthlyData}
               dataKey="patients"

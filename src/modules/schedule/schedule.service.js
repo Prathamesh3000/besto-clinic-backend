@@ -124,9 +124,25 @@ async function listLeaves(doctorId, tenantSlug, query = {}) {
   return { items, total, page, limit };
 }
 
+// Clinic timezone offset (IST = UTC+5:30) — same convention as availability.service
+const CLINIC_TZ_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+/** Clinic-local "today" as a UTC-midnight timestamp (fake-UTC convention). */
+function clinicTodayUtcMs() {
+  const ist = new Date(Date.now() + CLINIC_TZ_OFFSET_MS);
+  return Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate());
+}
+
 async function createLeave(doctorId, data, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const DoctorLeave = conn.model('DoctorLeave');
+
+  // Reject leaves that are entirely in the past (ongoing leaves are allowed)
+  const end = new Date(data.endDate);
+  const endDayMs = Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate());
+  if (endDayMs < clinicTodayUtcMs()) {
+    throw ApiError.badRequest('Leave end date cannot be in the past');
+  }
 
   // Check for overlapping leaves
   const overlap = await DoctorLeave.findOne({
@@ -161,7 +177,7 @@ async function deleteLeave(doctorId, leaveId, tenantSlug) {
 
 // ── Leave approval ──────────────────────────────────────────
 
-async function approveLeave(doctorId, leaveId, tenantSlug) {
+async function approveLeave(doctorId, leaveId, tenantSlug, { force = false } = {}) {
   const conn = await getTenantConnection(tenantSlug);
   const DoctorLeave = conn.model('DoctorLeave');
 
@@ -171,10 +187,7 @@ async function approveLeave(doctorId, leaveId, tenantSlug) {
     throw ApiError.badRequest(`Cannot approve leave with status "${leave.status}"`);
   }
 
-  leave.status = 'approved';
-  await leave.save();
-
-  // Detect conflicting appointments during leave period
+  // Detect conflicting appointments BEFORE approving
   let conflicts = [];
   try {
     conflicts = await conflictService.detectLeaveConflicts(
@@ -183,6 +196,23 @@ async function approveLeave(doctorId, leaveId, tenantSlug) {
   } catch (err) {
     logger.warn('approveLeave: conflict detection failed — %s', err.message);
   }
+
+  if (conflicts.length > 0 && !force) {
+    const summary = conflicts.slice(0, 10).map((a) => ({
+      _id: a._id,
+      scheduledAt: a.scheduledAt,
+      patientName: a.patient?.name || null,
+      status: a.status,
+    }));
+    throw new ApiError(
+      409,
+      `${conflicts.length} scheduled appointment(s) conflict with this leave. Resolve them or approve anyway.`,
+      { data: { code: 'LEAVE_CONFLICTS', conflictCount: conflicts.length, conflicts: summary } },
+    );
+  }
+
+  leave.status = 'approved';
+  await leave.save();
 
   return { leave, conflicts };
 }
@@ -375,7 +405,7 @@ async function getAllLeaves(query, tenantSlug) {
   const filter = { deletedAt: null };
   if (query.status) filter.status = query.status;
   if (query.doctor) filter.doctor = query.doctor;
-  if (query.branch) filter.branch = query.branch;
+  if (query.branch) filter.$or = [{ branch: null }, { branch: query.branch }];
   if (query.leaveType) filter.leaveType = query.leaveType;
   if (query.from || query.to) {
     filter.startDate = {};

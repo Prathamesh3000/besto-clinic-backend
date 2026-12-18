@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { Modal, ErrorAlert } from '../../../platform/components/shared';
 import {
-  listPatients, listDoctors, listBranches, createPatient,
+  listPatients, listDoctors, listBranches, createPatient, listDoctorPatients,
   createAppointment, getDoctorAvailability, getDoctorAvailabilitySummary,
 } from '../../api';
 import { useToast } from '../../ToastContext';
@@ -16,7 +16,9 @@ const STEPS = ['Patient', 'Schedule', 'Details', 'Confirm'];
 
 const EMPTY_NEW_PATIENT = { name: '', phone: '', email: '', dateOfBirth: '', gender: '' };
 
-export default function AppointmentCreateModal({ open, onClose, onCreated, prefillDate, prefillTime }) {
+// doctorSelf = { id, name } puts the modal in doctor mode: the appointment is always
+// for that doctor, and only the doctor's own patients can be picked.
+export default function AppointmentCreateModal({ open, onClose, onCreated, prefillDate, prefillTime, doctorSelf = null }) {
   const { showToast } = useToast();
 
   // Step state
@@ -86,16 +88,34 @@ export default function AppointmentCreateModal({ open, onClose, onCreated, prefi
   // Fetch patients and doctors
   useEffect(() => {
     if (!open) return;
-    listPatients({ limit: 300 })
+    (doctorSelf ? listDoctorPatients({ limit: 100 }) : listPatients({ limit: 300 }))
       .then((res) => setPatients(Array.isArray(res.data) ? res.data : res.data?.items || []))
       .catch(() => {});
-    listDoctors({ limit: 200 })
-      .then((res) => setDoctors(Array.isArray(res.data) ? res.data : res.data?.items || []))
-      .catch(() => {});
+    if (doctorSelf) {
+      setDoctors([{ _id: doctorSelf.id, name: doctorSelf.name }]);
+      setDoctorId(doctorSelf.id);
+    } else {
+      listDoctors({ limit: 200 })
+        .then((res) => setDoctors(Array.isArray(res.data) ? res.data : res.data?.items || []))
+        .catch(() => {});
+    }
     listBranches({ limit: 100 })
       .then((res) => setBranches(Array.isArray(res.data) ? res.data : res.data?.items || []))
       .catch(() => {});
-  }, [open]);
+  }, [open, doctorSelf?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Only one branch: select it so the appointment is never branch-less (the selector is hidden then)
+  useEffect(() => {
+    if (open && branches.length === 1 && !branchId) setBranchId(branches[0]._id || branches[0].id);
+  }, [open, branches, branchId]);
+
+  // Several branches: default to the chosen doctor's own branch when known
+  useEffect(() => {
+    if (!open || !doctorId || branches.length < 2 || branchId) return;
+    const doc = doctors.find((d) => (d._id || d.id) === doctorId);
+    const docBranch = doc?.branch?._id || doc?.branch;
+    if (docBranch && branches.some((b) => (b._id || b.id) === String(docBranch))) setBranchId(String(docBranch));
+  }, [open, doctorId, doctors, branches, branchId]);
 
   // Fetch monthly availability summary when doctor or month changes
   useEffect(() => {
@@ -268,7 +288,7 @@ export default function AppointmentCreateModal({ open, onClose, onCreated, prefi
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-neutral-900">Select Patient</h3>
-              <label className="flex items-center gap-2 text-xs cursor-pointer">
+              {!doctorSelf && <label className="flex items-center gap-2 text-xs cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isNewPatient}
@@ -276,7 +296,7 @@ export default function AppointmentCreateModal({ open, onClose, onCreated, prefi
                   className="rounded border-neutral-300"
                 />
                 <span className="text-neutral-600">New Patient</span>
-              </label>
+              </label>}
             </div>
 
             {!isNewPatient ? (
@@ -361,7 +381,7 @@ export default function AppointmentCreateModal({ open, onClose, onCreated, prefi
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className={labelClasses}>Doctor *</label>
-                <select value={doctorId} onChange={(e) => { setDoctorId(e.target.value); setDate(''); setStartTime(''); setEndTime(''); setDateSummary({}); }} className={`${inputClasses} cursor-pointer`} required>
+                <select value={doctorId} onChange={(e) => { setDoctorId(e.target.value); setDate(''); setStartTime(''); setEndTime(''); setDateSummary({}); }} className={`${inputClasses} cursor-pointer`} required disabled={!!doctorSelf}>
                   <option value="">Select doctor...</option>
                   {doctors.map((d) => (
                     <option key={d._id || d.id} value={d._id || d.id}>

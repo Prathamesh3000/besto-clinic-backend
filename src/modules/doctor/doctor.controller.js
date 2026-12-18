@@ -44,3 +44,10 @@ exports.toggleFeature = async (req, res) => {
     doctor,
   ));
 };
+
+exports.setPermissions = async (req, res) => {
+  const result = await require('./doctor.service').setExtraPermissions(
+    req.params.id, req.body.extraPermissions, req.user, req.tenantSlug,
+  );
+  res.json(ApiResponse.success('Doctor permissions updated', result));
+};

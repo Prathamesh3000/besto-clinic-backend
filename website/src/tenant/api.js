@@ -83,6 +83,8 @@ async function request(path, options = {}) {
   if (!res.ok) {
     const err = new Error(data.message || 'Request failed');
     if (data.errors) err.errors = data.errors;
+    err.status = res.status;
+    if (data.data) err.data = data.data;
     throw err;
   }
   return data;
@@ -251,12 +253,20 @@ export const connectToClinic = async (payload) => {
   return data;
 };
 
+/** Current user incl. up-to-date permissions (role + per-user extras) */
+export const getMyPermissions = () => request('/auth/me');
+
+/** Give one doctor extra permissions on top of the Doctor role */
+export const setDoctorPermissions = (id, extraPermissions) =>
+  request(`/doctors/${id}/permissions`, { method: 'PUT', body: { extraPermissions } });
+
 /** Toggle a doctor's featured status on the platform directory */
 export const featureDoctor = (id, featured) =>
   request(`/doctors/${id}/feature`, { method: 'PUT', body: { featured } });
 
 // ─── Dashboard ─────────────────────────────────
 export const getDashboard = () => request('/dashboard');
+export const getReportsSummary = () => request('/dashboard/reports-summary');
 
 // ─── Subscription ─────────────────────────────
 export const getSubscription = () => request('/subscriptions');
@@ -402,6 +412,7 @@ export const markAllNotificationsRead = () => request('/notifications/read-all',
 // ─── Roles (Role Master) ──────────────────────────
 export const listRoles    = (params) => request(`/roles${qs(params)}`);
 export const getRole      = (slug)   => request(`/roles/${slug}`);
+export const getPermissionCatalog = () => request('/roles/permission-catalog');
 export const createRole   = (data)   => request('/roles', { method: 'POST', body: data });
 export const updateRole   = (slug, data) => request(`/roles/${slug}`, { method: 'PUT', body: data });
 export const deleteRole   = (slug)   => request(`/roles/${slug}`, { method: 'DELETE' });
@@ -580,7 +591,7 @@ export const getDoctorOverrides = (doctorId, params) => request(`/doctors/${doct
 export const createDoctorOverride = (doctorId, data) => request(`/doctors/${doctorId}/overrides`, { method: 'POST', body: data });
 export const updateDoctorOverride = (doctorId, overrideId, data) => request(`/doctors/${doctorId}/overrides/${overrideId}`, { method: 'PUT', body: data });
 export const deleteDoctorOverride = (doctorId, overrideId) => request(`/doctors/${doctorId}/overrides/${overrideId}`, { method: 'DELETE' });
-export const approveDoctorLeave = (doctorId, leaveId) => request(`/doctors/${doctorId}/leaves/${leaveId}/approve`, { method: 'PUT' });
+export const approveDoctorLeave = (doctorId, leaveId, opts = {}) => request(`/doctors/${doctorId}/leaves/${leaveId}/approve`, { method: 'PUT', ...(opts.force ? { body: { force: true } } : {}) });
 export const rejectDoctorLeave = (doctorId, leaveId) => request(`/doctors/${doctorId}/leaves/${leaveId}/reject`, { method: 'PUT' });
 
 // ─── Schedule Conflict Resolution ────────────────────────
@@ -704,3 +715,23 @@ export const saveEmailSettings = (data) => request('/email-settings', { method: 
 export const resendEmailCode = () => request('/email-settings/resend', { method: 'POST' });
 export const verifyEmailCode = (code) => request('/email-settings/verify', { method: 'POST', body: { code } });
 export const removeEmailSettings = () => request('/email-settings', { method: 'DELETE' });
+
+// ─── Forgot / reset password (patients + clinic staff; public, no auth) ───
+const postPublicJson = async (path, body) => {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+};
+export const requestPasswordReset = (email, clinicCode) =>
+  postPublicJson('/public/forgot-password', { email: email.trim().toLowerCase(), ...(clinicCode ? { clinicCode } : {}) });
+export const resetPasswordWithToken = ({ token, newPassword, clinicCode }) =>
+  postPublicJson('/public/reset-password', { token, newPassword, clinicCode });

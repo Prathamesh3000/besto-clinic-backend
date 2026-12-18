@@ -79,6 +79,11 @@ const INITIAL_FORM = {
   doctor: '', startDate: '', endDate: '', leaveType: 'planned', reason: '', branch: '',
 };
 
+function localTodayStr() {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+}
+
 function formatDate(d) {
   if (!d) return '—';
   return new Date(d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
@@ -150,6 +155,7 @@ export default function LeaveManagement() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
+  const [conflictInfo, setConflictInfo] = useState(null); // { leave, conflictCount, conflicts }
 
   // ─── Fetch lookups once ──────────────────────
   useEffect(() => {
@@ -234,6 +240,8 @@ export default function LeaveManagement() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.doctor || !form.startDate || !form.endDate) return;
+    if (form.endDate < localTodayStr()) { setFormError('Leave end date cannot be in the past'); return; }
+    if (form.endDate < form.startDate) { setFormError('End date cannot be before start date'); return; }
     setSaving(true);
     setFormError(null);
     try {
@@ -252,15 +260,33 @@ export default function LeaveManagement() {
     }
   };
 
+  const approveAnyway = async () => {
+    if (!conflictInfo) return;
+    setConfirmLoading(true);
+    try {
+      const { leave } = conflictInfo;
+      const doctorId = (leave.doctor && typeof leave.doctor === 'object') ? leave.doctor._id : leave.doctor;
+      await approveDoctorLeave(doctorId, leave._id, { force: true });
+      setConflictInfo(null);
+      fetchLeaves();
+      fetchStats();
+    } catch (err) {
+      setConflictInfo(null);
+      setError(err.message || 'Failed to approve leave');
+    } finally {
+      setConfirmLoading(false);
+    }
+  };
+
   const openConfirm = (type, leave) => { setConfirmAction({ type, leave }); setConfirmOpen(true); };
 
-  const handleConfirm = async () => {
+  const handleConfirm = async (force = false) => {
     if (!confirmAction) return;
     setConfirmLoading(true);
     try {
       const { type, leave } = confirmAction;
       const doctorId = (leave.doctor && typeof leave.doctor === 'object') ? leave.doctor._id : leave.doctor;
-      if (type === 'approve') await approveDoctorLeave(doctorId, leave._id);
+      if (type === 'approve') await approveDoctorLeave(doctorId, leave._id, { force: force === true });
       else if (type === 'reject') await rejectDoctorLeave(doctorId, leave._id);
       else await deleteDoctorLeave(doctorId, leave._id);
       setConfirmOpen(false);
@@ -268,7 +294,13 @@ export default function LeaveManagement() {
       fetchLeaves();
       fetchStats();
     } catch (err) {
-      setError(err.message || `Failed to ${confirmAction.type} leave`);
+      if (err.status === 409 && err.data?.code === 'LEAVE_CONFLICTS') {
+        setConflictInfo({ leave: confirmAction.leave, ...err.data });
+        setConfirmOpen(false);
+        setConfirmAction(null);
+      } else {
+        setError(err.message || `Failed to ${confirmAction.type} leave`);
+      }
     } finally {
       setConfirmLoading(false);
     }
@@ -529,12 +561,12 @@ export default function LeaveManagement() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={labelCls}>Start Date *</label>
-              <input type="date" required value={form.startDate}
+              <input type="date" required value={form.startDate} max={form.endDate || undefined}
                 onChange={(e) => setForm((f) => ({ ...f, startDate: e.target.value }))} className={inputCls} />
             </div>
             <div>
               <label className={labelCls}>End Date *</label>
-              <input type="date" required value={form.endDate}
+              <input type="date" required value={form.endDate} min={form.startDate && form.startDate > localTodayStr() ? form.startDate : localTodayStr()}
                 onChange={(e) => setForm((f) => ({ ...f, endDate: e.target.value }))} className={inputCls} />
             </div>
           </div>
@@ -567,6 +599,40 @@ export default function LeaveManagement() {
         </form>
       </Modal>
 
+      {/* ── Conflict warning (approve anyway) ─────── */}
+      <Modal open={!!conflictInfo} onClose={() => setConflictInfo(null)} title="Appointment conflicts">
+        {conflictInfo && (
+          <div className="space-y-4">
+            <p className="text-sm text-neutral-700">
+              {conflictInfo.conflictCount} scheduled appointment(s) fall within this leave
+              ({formatDate(conflictInfo.leave?.startDate)} to {formatDate(conflictInfo.leave?.endDate)}).
+              They will need to be rescheduled.
+            </p>
+            <ul className="max-h-60 overflow-y-auto divide-y divide-neutral-100 border border-neutral-200 rounded-xl text-sm">
+              {(conflictInfo.conflicts || []).map((c) => (
+                <li key={c._id} className="px-3 py-2 flex justify-between gap-3">
+                  <span className="text-neutral-800">{c.patientName || 'Patient'}</span>
+                  <span className="text-neutral-500">
+                    {new Date(c.scheduledAt).toLocaleString('en-IN', { timeZone: 'UTC', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </li>
+              ))}
+              {conflictInfo.conflictCount > (conflictInfo.conflicts || []).length && (
+                <li className="px-3 py-2 text-neutral-500">
+                  and {conflictInfo.conflictCount - conflictInfo.conflicts.length} more...
+                </li>
+              )}
+            </ul>
+            <div className="flex justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setConflictInfo(null)} className={btnGhost}>Cancel</button>
+              <button type="button" onClick={approveAnyway} disabled={confirmLoading} className={btnPrimary}>
+                {confirmLoading ? 'Approving...' : 'Approve anyway'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
       {/* ── Confirm Dialog ─────────────────────────── */}
       <ConfirmDialog
         open={confirmOpen}
@@ -583,7 +649,7 @@ export default function LeaveManagement() {
         }
         danger={confirmAction?.type !== 'approve'}
         loading={confirmLoading}
-        onConfirm={handleConfirm}
+        onConfirm={() => handleConfirm(false)}
         onCancel={() => { setConfirmOpen(false); setConfirmAction(null); }}
       />
     </div>

@@ -3,14 +3,15 @@
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { PERMISSIONS } = require('../../config/permissions');
 const logger = require('../../utils/logger');
+const { doctorLabel } = require('../../utils/messageFormat');
 
 // Lazy-loaded to avoid circular dependency at startup
 let _getRolePermissions;
-function resolvePerms(role, tenantSlug) {
+function resolvePerms(role, tenantSlug, userId) {
   if (!_getRolePermissions) {
-    _getRolePermissions = require('../role/role.service').getRolePermissions;
+    _getRolePermissions = require('../role/role.service').getEffectivePermissions;
   }
-  return _getRolePermissions(role, tenantSlug);
+  return _getRolePermissions(role, userId, tenantSlug);
 }
 
 /** Escape regex special characters to prevent ReDoS */
@@ -31,6 +32,12 @@ const TENANT_CATEGORIES = {
     select: 'name email phone patientId gender isActive',
     populate: [{ path: 'primaryDoctor', select: 'name' }],
     urlTemplate: '/clinic/patients',
+    // Roles with a dedicated patients page (see DEDICATED_ROLES / App.jsx routes).
+    // support_staff has no dedicated patients page, so it keeps /clinic/patients.
+    roleUrls: {
+      receptionist: '/clinic/receptionist-patients',
+      doctor: '/clinic/doctor-patients',
+    },
     subtitle: (item) => item.patientId || item.email || '',
   },
   doctors: {
@@ -68,10 +75,15 @@ const TENANT_CATEGORIES = {
       { path: 'doctor', select: 'name' },
     ],
     urlTemplate: '/clinic/appointments',
+    roleUrls: {
+      receptionist: '/clinic/receptionist-appointments',
+      doctor: '/clinic/doctor-appointments',
+      support_staff: '/clinic/support-appointments',
+    },
     displayName: (item) => {
       const parts = [];
       if (item.patient?.name) parts.push(item.patient.name);
-      if (item.doctor?.name) parts.push(`Dr. ${item.doctor.name}`);
+      if (item.doctor?.name) parts.push(doctorLabel(item.doctor.name));
       return parts.join(' — ') || 'Appointment';
     },
     subtitle: (item) => {
@@ -79,7 +91,7 @@ const TENANT_CATEGORIES = {
       if (item.reason) parts.push(item.reason);
       if (item.scheduledAt) {
         parts.push(new Date(item.scheduledAt).toLocaleDateString('en-IN', {
-          day: 'numeric', month: 'short', year: 'numeric',
+          day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
         }));
       }
       return parts.join(' · ');
@@ -173,14 +185,14 @@ const PATIENT_CATEGORIES = {
     urlTemplate: '/patient/appointments',
     displayName: (item) => {
       const parts = [];
-      if (item.doctor?.name) parts.push(`Dr. ${item.doctor.name}`);
+      if (item.doctor?.name) parts.push(doctorLabel(item.doctor.name));
       if (item.reason) parts.push(item.reason);
       return parts.join(' — ') || 'Appointment';
     },
     subtitle: (item) => {
       if (item.scheduledAt) {
         return new Date(item.scheduledAt).toLocaleDateString('en-IN', {
-          day: 'numeric', month: 'short', year: 'numeric',
+          day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
         });
       }
       return item.status || '';
@@ -197,7 +209,7 @@ const PATIENT_CATEGORIES = {
     displayName: (item) => item.prescriptionId || item.diagnosis || 'Prescription',
     subtitle: (item) => {
       const parts = [];
-      if (item.doctor?.name) parts.push(`Dr. ${item.doctor.name}`);
+      if (item.doctor?.name) parts.push(doctorLabel(item.doctor.name));
       if (item.diagnosis && item.prescriptionId) parts.push(item.diagnosis);
       return parts.join(' · ') || '';
     },
@@ -227,7 +239,7 @@ const PATIENT_CATEGORIES = {
     urlTemplate: '/patient/health',
     displayName: (item) => item.diagnosis || item.chiefComplaint || item.treatment || 'Health Record',
     subtitle: (item) => {
-      if (item.doctor?.name) return `Dr. ${item.doctor.name}`;
+      if (item.doctor?.name) return doctorLabel(item.doctor.name);
       return '';
     },
   },
@@ -270,6 +282,11 @@ const PLATFORM_CATEGORIES = {
 
 // ── Search helpers ───────────────────────────────────────────
 
+/** Result URL for a category, using the role's dedicated page when one exists. */
+function resolveUrl(config, role) {
+  return (role && config.roleUrls && config.roleUrls[role]) || config.urlTemplate;
+}
+
 /**
  * Build a regex $or filter from searchable fields.
  */
@@ -286,7 +303,7 @@ function buildRegexFilter(searchTerm, fields) {
 /**
  * Search a single category against a Mongoose connection.
  */
-async function searchCategoryOnConn(conn, categoryKey, config, searchTerm, limit, extraFilter) {
+async function searchCategoryOnConn(conn, categoryKey, config, searchTerm, limit, extraFilter, role) {
   const Model = conn.model(config.model);
   const filter = {
     deletedAt: null,
@@ -311,7 +328,7 @@ async function searchCategoryOnConn(conn, categoryKey, config, searchTerm, limit
       _id: item._id.toString(),
       name: config.displayName ? config.displayName(item) : (item.name || ''),
       subtitle: config.subtitle(item),
-      url: config.urlTemplate,
+      url: resolveUrl(config, role),
     })),
   };
 }
@@ -319,7 +336,7 @@ async function searchCategoryOnConn(conn, categoryKey, config, searchTerm, limit
 /**
  * Search appointments via patient/doctor name lookup (two-step).
  */
-async function searchAppointments(conn, config, searchTerm, limit, scopeFilter) {
+async function searchAppointments(conn, config, searchTerm, limit, scopeFilter, role) {
   const escaped = escapeRegex(searchTerm);
   const nameRegex = { $regex: escaped, $options: 'i' };
 
@@ -366,7 +383,7 @@ async function searchAppointments(conn, config, searchTerm, limit, scopeFilter) 
       _id: item._id.toString(),
       name: config.displayName ? config.displayName(item) : (item.name || ''),
       subtitle: config.subtitle(item),
-      url: config.urlTemplate,
+      url: resolveUrl(config, role),
     })),
   };
 }
@@ -378,7 +395,7 @@ async function searchAppointments(conn, config, searchTerm, limit, scopeFilter) 
  */
 async function tenantSearch(searchTerm, user, tenantSlug, requestedCategories, limit = 5) {
   const conn = await getTenantConnection(tenantSlug);
-  const userPerms = await resolvePerms(user.role, tenantSlug);
+  const userPerms = await resolvePerms(user.role, tenantSlug, user.userId);
 
   const categoriesToSearch = requestedCategories
     ? requestedCategories.split(',').filter((c) => TENANT_CATEGORIES[c])
@@ -401,10 +418,10 @@ async function tenantSearch(searchTerm, user, tenantSlug, requestedCategories, l
 
     // Appointments use custom two-step search
     if (config.customSearch) {
-      return searchAppointments(conn, config, searchTerm, limit, scopeFilter);
+      return searchAppointments(conn, config, searchTerm, limit, scopeFilter, user.role);
     }
 
-    return searchCategoryOnConn(conn, key, config, searchTerm, limit, scopeFilter);
+    return searchCategoryOnConn(conn, key, config, searchTerm, limit, scopeFilter, user.role);
   });
 
   const results = await Promise.allSettled(tasks);
@@ -517,4 +534,4 @@ async function platformSearch(searchTerm, requestedCategories, limit = 5) {
   return { results: output, query: searchTerm, totalResults };
 }
 
-module.exports = { tenantSearch, patientSearch, platformSearch };
+module.exports = { tenantSearch, patientSearch, platformSearch, resolveUrl, TENANT_CATEGORIES };

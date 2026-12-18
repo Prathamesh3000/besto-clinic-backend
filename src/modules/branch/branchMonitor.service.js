@@ -2,6 +2,7 @@
 
 const mongoose = require('mongoose');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
+const { doctorLabel } = require('../../utils/messageFormat');
 
 // ── Helpers ───────────────────────────────────────
 function todayRange() {
@@ -507,7 +508,7 @@ async function getActivityFeed(tenantSlug, branchId, limit = 50) {
       events.push({
         ...base,
         type: 'consultation_start',
-        message: `Dr. ${q.doctor?.name || '—'} started consultation with ${q.patient?.name || 'Patient'}`,
+        message: `${doctorLabel(q.doctor?.name, '—')} started consultation with ${q.patient?.name || 'Patient'}`,
         timestamp: q.calledAt || q.updatedAt,
         icon: 'stethoscope',
       });
@@ -515,7 +516,7 @@ async function getActivityFeed(tenantSlug, branchId, limit = 50) {
       events.push({
         ...base,
         type: 'consultation_end',
-        message: `Dr. ${q.doctor?.name || '—'} completed consultation with ${q.patient?.name || 'Patient'}`,
+        message: `${doctorLabel(q.doctor?.name, '—')} completed consultation with ${q.patient?.name || 'Patient'}`,
         timestamp: q.completedAt || q.updatedAt,
         icon: 'check',
       });
@@ -543,7 +544,7 @@ async function getActivityFeed(tenantSlug, branchId, limit = 50) {
       events.push({
         ...base,
         type: 'patient_checkin',
-        message: `${a.patient?.name || 'Patient'} checked in for appointment with Dr. ${a.doctor?.name || '—'}`,
+        message: `${a.patient?.name || 'Patient'} checked in for appointment with ${doctorLabel(a.doctor?.name, '—')}`,
         timestamp: a.checkedInAt,
         icon: 'clipboard_check',
       });
@@ -551,7 +552,7 @@ async function getActivityFeed(tenantSlug, branchId, limit = 50) {
       events.push({
         ...base,
         type: 'appointment_confirmed',
-        message: `Appointment confirmed: ${a.patient?.name || 'Patient'} with Dr. ${a.doctor?.name || '—'}`,
+        message: `Appointment confirmed: ${a.patient?.name || 'Patient'} with ${doctorLabel(a.doctor?.name, '—')}`,
         timestamp: a.updatedAt,
         icon: 'calendar_check',
       });
@@ -559,7 +560,7 @@ async function getActivityFeed(tenantSlug, branchId, limit = 50) {
       events.push({
         ...base,
         type: 'appointment_cancelled',
-        message: `Appointment cancelled: ${a.patient?.name || 'Patient'} with Dr. ${a.doctor?.name || '—'}`,
+        message: `Appointment cancelled: ${a.patient?.name || 'Patient'} with ${doctorLabel(a.doctor?.name, '—')}`,
         timestamp: a.cancelledAt,
         icon: 'calendar_x',
       });

@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Mail, Phone, MapPin, MessageSquare, CheckCircle2, ArrowRight } from 'lucide-react';
+import { Mail, Phone, MapPin, CheckCircle2, ArrowRight } from 'lucide-react';
 import SEO from '../components/common/SEO';
 import Btn from '../components/common/Btn';
 import { EASE, VP } from '../components/common/designSystem';
 
 const CONTACT_INFO = [
-  { icon: Mail, label: 'Email Us', value: 'hello@bestoclinic.com', href: 'mailto:hello@bestoclinic.com', description: 'Our team typically responds within 2 hours' },
-  { icon: Phone, label: 'Call Us', value: '1-800-123-4567', href: 'tel:+18001234567', description: 'Mon–Fri, 9 AM – 6 PM IST' },
-  { icon: MapPin, label: 'Visit Us', value: 'San Francisco, CA 94105', description: 'Schedule a meeting first' },
-  { icon: MessageSquare, label: 'Live Chat', value: 'Available during business hours', description: 'Average response time: 5 minutes' },
+  { icon: Mail, label: 'Email Us', value: 'contact.bestoclinic@gmail.com', href: 'mailto:contact.bestoclinic@gmail.com', description: 'Write to us anytime and we will get back to you' },
+  { icon: Phone, label: 'Call Us', value: '+91 92720 90926', href: 'tel:+919272090926', description: 'Talk to our team about your clinic' },
+  { icon: MapPin, label: 'Visit Us', value: 'Bestowal Systems and Services Pvt. Ltd., 2nd Floor, Wadhwani Plaza, Near Ambedkar Chowk, Pimpri, Pune, Maharashtra, India 411018', description: 'Registered office' },
 ];
 
 export default function Contact() {

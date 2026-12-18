@@ -209,6 +209,9 @@ const PERMISSIONS = Object.freeze({
   DEPENDENT_ARCHIVE_READ: 'dependent:archiveRead',
 
   // ── Clinic Holidays ────────────────────────────
+  // ── Own weekly schedule (doctor edits their own working hours) ──
+  SCHEDULE_MANAGE: 'schedule:manage',
+
   HOLIDAY_CREATE: 'holiday:create',
   HOLIDAY_READ: 'holiday:read',
   HOLIDAY_UPDATE: 'holiday:update',
@@ -350,7 +353,7 @@ const ROLE_PERMISSIONS = Object.freeze({
 
   doctor: [
     PERMISSIONS.PATIENT_READ_OWN, PERMISSIONS.PATIENT_UPDATE_OWN,
-    PERMISSIONS.APPOINTMENT_READ, PERMISSIONS.APPOINTMENT_UPDATE,
+    PERMISSIONS.APPOINTMENT_READ, PERMISSIONS.APPOINTMENT_CREATE, PERMISSIONS.APPOINTMENT_UPDATE,
     PERMISSIONS.RECORD_CREATE, PERMISSIONS.RECORD_READ, PERMISSIONS.RECORD_UPDATE,
     PERMISSIONS.INVOICE_READ,
     PERMISSIONS.CLINIC_READ,

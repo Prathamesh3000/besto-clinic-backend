@@ -1418,11 +1418,33 @@ async function getComplianceOverview(tenantSlug) {
     },
   ];
 
-  const [taskResults, activeAlerts, patientIds] = await Promise.all([
+  // Per doctor+patient totals -> distinct patients and low-compliance patients per doctor
+  const doctorPatientPipeline = [
+    { $match: { deletedAt: null } },
+    {
+      $group: {
+        _id: { doctor: '$doctor', patient: '$patient' },
+        completed: { $sum: '$completedCount' },
+        total: { $sum: '$totalReminders' },
+      },
+    },
+  ];
+
+  const [taskResults, activeAlerts, patientIds, doctorPatientRows] = await Promise.all([
     PrescriptionTask.aggregate(taskPipeline),
     ComplianceAlert.countDocuments({ status: 'active', deletedAt: null }),
     PrescriptionTask.distinct('patient', { deletedAt: null }),
+    PrescriptionTask.aggregate(doctorPatientPipeline),
   ]);
+
+  // Same low-compliance rule as the clinic-wide count: >= 3 reminders and < 50% completed
+  const perDoctorPatients = {};
+  for (const row of doctorPatientRows) {
+    const key = String(row._id.doctor);
+    const agg = perDoctorPatients[key] || (perDoctorPatients[key] = { patients: 0, low: 0 });
+    agg.patients += 1;
+    if (row.total >= 3 && row.completed / row.total < 0.5) agg.low += 1;
+  }
 
   const totalPatients = patientIds.length;
   let grandCompleted = 0;
@@ -1446,6 +1468,9 @@ async function getComplianceOverview(tenantSlug) {
       totalReminders: r.totalReminders,
       totalCompleted: r.totalCompleted,
       totalMissed: r.totalMissed,
+      totalPatients: perDoctorPatients[String(r._id)]?.patients || 0,
+      avgCompliance: rate,
+      lowCompliancePatients: perDoctorPatients[String(r._id)]?.low || 0,
     };
   });
 

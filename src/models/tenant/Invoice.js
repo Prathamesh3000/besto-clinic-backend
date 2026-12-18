@@ -155,6 +155,22 @@ invoiceSchema.pre('validate', function (next) {
   next();
 });
 
+// A new invoice with no branch (Reports/Revenue then shows it as "Unknown Branch")
+// inherits its appointment's branch, else the doctor's branch / the clinic's only branch.
+invoiceSchema.pre('validate', async function () {
+  if (!this.isNew || this.branch) return;
+  try {
+    const conn = this.constructor.db;
+    if (this.appointment) {
+      const appt = await conn.model('Appointment').findById(this.appointment).select('branch').lean();
+      if (appt?.branch) { this.branch = appt.branch; return; }
+    }
+    const { resolveDefaultBranch } = require('../../modules/appointment/resolveBranch');
+    const branch = await resolveDefaultBranch(conn, this.doctor);
+    if (branch) this.branch = branch;
+  } catch { /* best-effort: never block invoicing over a missing branch */ }
+});
+
 // Prevent modification of financial fields after payment
 invoiceSchema.pre('save', function (next) {
   if (this.isNew) return next();

@@ -9,6 +9,7 @@
 const logger = require('../utils/logger');
 const { getMessaging, isFirebaseAvailable } = require('../config/firebase');
 const { getTenantConnection } = require('../db/tenantConnectionManager');
+const { doctorLabel, formatClinicDate, formatClinicTime } = require('../utils/messageFormat');
 
 /**
  * Send a push notification to all devices of a given user.
@@ -75,12 +76,12 @@ async function sendToUser(userId, tenantSlug, { title, body, data = {} }) {
  * Client displays Yes/No buttons for reconfirmation.
  */
 async function sendAppointmentReminder(userId, tenantSlug, { appointmentId, doctorName, scheduledAt, patientId }) {
-  const dateStr = new Date(scheduledAt).toLocaleDateString('en-IN', { dateStyle: 'long' });
-  const timeStr = new Date(scheduledAt).toLocaleTimeString('en-IN', { timeStyle: 'short' });
+  const dateStr = formatClinicDate(scheduledAt);
+  const timeStr = formatClinicTime(scheduledAt);
 
   const payload = {
     title: 'Appointment Reminder',
-    body: `You have an appointment with Dr. ${doctorName} on ${dateStr} at ${timeStr}. Will you attend?`,
+    body: `You have an appointment with ${doctorLabel(doctorName, 'your doctor')} on ${dateStr} at ${timeStr}. Will you attend?`,
     data: {
       type: 'appointment_reminder',
       appointmentId: appointmentId.toString(),
@@ -306,7 +307,7 @@ async function sendCareSummary(patientId, patientUserId, doctorName, tenantSlug,
     const icon = TASK_ICONS[t.taskType] || TASK_ICONS.custom;
     return `${icon} ${t.title} — ${t.frequency || 'as needed'}`;
   });
-  const body = `Your care plan from Dr. ${doctorName}:\n${lines.join('\n')}`;
+  const body = `Your care plan from ${doctorLabel(doctorName, 'your doctor')}:\n${lines.join('\n')}`;
 
   const payload = {
     title: 'Your Care Plan',
@@ -377,7 +378,7 @@ async function sendEodChecklist(userId, tenantSlug, { patientId, date, tasks }) 
 async function sendConsultationStarted(userId, tenantSlug, { doctorName, appointmentId, treatmentId }) {
   await sendToUser(userId, tenantSlug, {
     title: 'Consultation Started',
-    body: `Dr. ${doctorName || 'Your doctor'} has started your consultation.`,
+    body: `${doctorLabel(doctorName, 'Your doctor')} has started your consultation.`,
     data: {
       type: 'consultation_started',
       appointmentId: appointmentId ? appointmentId.toString() : '',

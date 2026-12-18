@@ -4,8 +4,10 @@ const patientService = require('./patient.service');
 const ApiResponse = require('../../utils/ApiResponse');
 
 exports.list = async (req, res) => {
-  const { items, total, page, limit } = await patientService.listPatients(req.query, req.user, req.tenantSlug);
-  res.json(ApiResponse.paginated('Patients retrieved', items, { page, limit, total }));
+  const { items, total, page, limit, stats } = await patientService.listPatients(req.query, req.user, req.tenantSlug);
+  const body = ApiResponse.paginated('Patients retrieved', items, { page, limit, total });
+  body.meta.stats = stats;
+  res.json(body);
 };
 
 exports.getById = async (req, res) => {

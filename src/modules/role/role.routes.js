@@ -18,6 +18,13 @@ router.get(
   asyncHandler(ctrl.list),
 );
 
+// Every permission a clinic admin can pick from, grouped by module (declared before '/:slug').
+router.get(
+  '/permission-catalog',
+  authorize(PERMISSIONS.USER_READ),
+  asyncHandler(ctrl.permissionCatalog),
+);
+
 router.get(
   '/:slug',
   validate(roleSlugParamSchema, { source: 'params' }),

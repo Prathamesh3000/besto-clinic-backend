@@ -1,5 +1,7 @@
 'use strict';
 
+const { doctorLabel } = require('../utils/messageFormat');
+
 /**
  * ICS Generator — produces RFC 5545 compliant iCalendar text.
  *
@@ -280,7 +282,7 @@ async function generateDoctorICS(doctorId, tenantSlug, feedSettings = {}) {
     });
   }
 
-  const calName = `Dr. ${doctor.name}${doctor.specialization ? ` (${doctor.specialization})` : ''} — Schedule`;
+  const calName = `${doctorLabel(doctor.name)}${doctor.specialization ? ` (${doctor.specialization})` : ''} — Schedule`;
   return wrapCalendar(calName, events);
 }
 

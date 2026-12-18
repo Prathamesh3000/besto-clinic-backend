@@ -18,6 +18,7 @@ import { useSafePatientAuth } from '../../hooks/useSafeAuth';
 import { ConfirmDialog } from '../../platform/components/shared';
 import BookingWizardModal from '../components/BookingWizardModal';
 import BookingIntentHub from '../components/BookingIntentHub';
+import { daysUntilLabel } from '../utils/dayLabel';
 import { stripDrPrefix } from '../../utils/doctorName';
 
 /* ─── Helpers ──────────────────────────────────── */
@@ -43,12 +44,7 @@ const fmtDateTime = (d) => `${fmtDate(d)}, ${fmtTime(d)}`;
 
 const fmtCurrency = (n) => `\u20B9${(n || 0).toLocaleString('en-IN')}`;
 
-function daysUntil(dateStr) {
-  const diff = Math.ceil((new Date(dateStr).getTime() - Date.now()) / 86400000);
-  if (diff <= 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  return `In ${diff} days`;
-}
+const daysUntil = daysUntilLabel;
 
 const STATUS_CLS = {
   requested: 'bg-primary-50 text-primary-700',
@@ -540,7 +536,7 @@ export default function PatientDashboard() {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-semibold text-neutral-900">Dr. {stripDrPrefix(nextAppt.doctor?.name) || 'Unknown'}</p>
-                        <p className="text-xs text-neutral-500">{nextAppt.doctor?.specialization || nextAppt.type}</p>
+                        <p className="text-xs text-neutral-500">{[nextAppt.doctor?.department?.name, nextAppt.doctor?.specialization].filter((v, i, a) => v && a.indexOf(v) === i).join(' · ') || nextAppt.type}{nextAppt.doctor?.branch?.name ? ` · ${nextAppt.doctor.branch.name}` : ''}</p>
                         <p className="text-xs text-neutral-600 mt-2 flex items-center gap-1.5">
                           <Clock className="h-3.5 w-3.5 text-neutral-400" />
                           <span className="font-mono">{fmtDateTime(nextAppt.scheduledAt)}</span>
@@ -713,7 +709,7 @@ export default function PatientDashboard() {
                           <div className="flex flex-wrap gap-1.5 mt-2">
                             {teeth.slice(0, 3).map((t, i) => (
                               <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                                #{t.number || t.toothNumber} {t.procedure || t.condition || ''}
+                                #{t.tooth || t.number || t.toothNumber} {t.procedure || (Array.isArray(t.conditions) ? t.conditions.join(', ') : '') || t.condition || ''}
                               </span>
                             ))}
                             {firstRx && (

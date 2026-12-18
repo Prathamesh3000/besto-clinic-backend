@@ -285,15 +285,18 @@ export default function PatientLayout() {
         <div className="px-5 pt-6 pb-4">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white font-bold text-base shadow-md shadow-primary-500/20">
-              {(activePatient?.name || user?.name || 'U')[0].toUpperCase()}
+              {(user?.name || activePatient?.name || 'U')[0].toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-[13px] text-neutral-400 font-medium">
                 {greeting()},
               </p>
               <p className="text-[15px] font-bold text-neutral-900 font-display truncate">
-                {first(activePatient?.name || user?.name)}
+                {first(user?.name || activePatient?.name)}
               </p>
+              {activePatient?.name && user?.name && activePatient.name !== user.name && (
+                <p className="text-[11px] text-neutral-400 truncate">Viewing: {activePatient.name}</p>
+              )}
             </div>
           </div>
 
@@ -307,7 +310,7 @@ export default function PatientLayout() {
                 <ChevronDown className="h-3.5 w-3.5 text-primary-600" />
               </div>
               <span className="text-xs font-medium text-primary-700 truncate flex-1 text-left">
-                {activePatient?.name || 'Switch profile'}
+                {activePatient?.name ? `Viewing: ${activePatient.name}` : 'Switch profile'}
               </span>
               <span className="text-[10px] text-primary-400 font-mono">
                 {activePatient?.patientId}
@@ -595,14 +598,16 @@ export default function PatientLayout() {
               <div className="px-6 pb-4 pt-2 flex items-center justify-between">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-primary-400 to-primary-600 flex items-center justify-center text-white font-bold text-sm shadow-md shadow-primary-500/20">
-                    {(activePatient?.name || user?.name || 'U')[0].toUpperCase()}
+                    {(user?.name || activePatient?.name || 'U')[0].toUpperCase()}
                   </div>
                   <div>
                     <p className="text-sm font-bold text-neutral-900 font-display">
-                      {activePatient?.name || user?.name}
+                      {user?.name || activePatient?.name}
                     </p>
                     <p className="text-[11px] text-neutral-400">
-                      {activePatient?.patientId || 'Patient Portal'}
+                      {activePatient?.name && user?.name && activePatient.name !== user.name
+                        ? `Viewing: ${activePatient.name}`
+                        : (activePatient?.patientId || 'Patient Portal')}
                     </p>
                   </div>
                 </div>

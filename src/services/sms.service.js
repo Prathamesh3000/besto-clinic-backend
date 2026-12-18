@@ -9,6 +9,7 @@
 
 const mongoose = require('mongoose');
 const logger = require('../utils/logger');
+const { doctorLabel, formatClinicDateTime } = require('../utils/messageFormat');
 
 /**
  * Check SMS plan limits for a tenant before sending.
@@ -69,10 +70,10 @@ async function sendSMS({ phone, message, tenantSlug }) {
 }
 
 async function sendAppointmentReminder({ phone, patientName, doctorName, scheduledAt, tenantSlug }) {
-  const date = new Date(scheduledAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  const date = formatClinicDateTime(scheduledAt);
   return sendSMS({
     phone,
-    message: `Hi ${patientName}, reminder: your appointment with Dr. ${doctorName} is on ${date}. — BestoClinic`,
+    message: `Hi ${patientName}, reminder: your appointment with ${doctorLabel(doctorName, 'your doctor')} is on ${date}. — BestoClinic`,
     tenantSlug,
   });
 }
@@ -88,7 +89,7 @@ async function sendOTP({ phone, otp, tenantSlug }) {
 async function sendCheckInConfirmation({ phone, patientName, tokenNumber, doctorName, tenantSlug }) {
   return sendSMS({
     phone,
-    message: `Hi ${patientName}, you've checked in successfully! Your token is #${tokenNumber}. Dr. ${doctorName} will see you shortly. — BestoClinic`,
+    message: `Hi ${patientName}, you've checked in successfully! Your token is #${tokenNumber}. ${doctorLabel(doctorName, 'The doctor')} will see you shortly. — BestoClinic`,
     tenantSlug,
   });
 }

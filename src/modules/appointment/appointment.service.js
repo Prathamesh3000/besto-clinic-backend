@@ -12,6 +12,8 @@ const logger = require('../../utils/logger');
 const { resolveBookingPolicy } = require('../../utils/resolveBookingPolicy');
 const { logAccess } = require('../../utils/logAccess');
 const { historicalPatient } = require('../../utils/historicalPopulate');
+const { resolveDefaultBranch } = require('./resolveBranch');
+const { doctorLabel, formatClinicDateTime } = require('../../utils/messageFormat');
 
 function _hasFullAccess(user, permission) {
   const perms = ROLE_PERMISSIONS[user.role] || [];
@@ -107,6 +109,13 @@ async function createAppointment(data, user, tenantSlug) {
   const createdBy = user.userId;
   const conn = await getTenantConnection(tenantSlug);
   const Appointment = conn.model('Appointment');
+
+  // No branch supplied: default to the doctor's branch / the clinic's only branch so the
+  // appointment shows on the team calendar and can join the live queue on check-in.
+  if (!data.branch) {
+    const defaultBranch = await resolveDefaultBranch(conn, data.doctor);
+    if (defaultBranch) data = { ...data, branch: String(defaultBranch) };
+  }
 
   // Resolve clinic booking policy for auto-confirm + type duration defaults
   const policy = await resolveBookingPolicy(tenantSlug);
@@ -204,7 +213,7 @@ async function createAppointment(data, user, tenantSlug) {
     const Patient = conn.model('Patient');
     const patient = await Patient.findById(data.patient).select('name').lean();
     const patientName = patient?.name || 'A patient';
-    const dateStr = new Date(data.scheduledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const dateStr = formatClinicDateTime(data.scheduledAt);
     await notifyAndEmit({
       recipient: data.doctor,
       title: 'New Appointment Scheduled',
@@ -228,10 +237,10 @@ async function createAppointment(data, user, tenantSlug) {
     const pat = await Patient.findById(data.patient).select('name').lean();
     const User = conn.model('User');
     const doc = await User.findById(data.doctor).select('name').lean();
-    const dateStr = new Date(data.scheduledAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const dateStr = formatClinicDateTime(data.scheduledAt);
     await notifyFrontDesk(tenantSlug, {
       title: 'New Appointment',
-      message: `${pat?.name || 'A patient'} scheduled with Dr. ${doc?.name || 'a doctor'} on ${dateStr}.`,
+      message: `${pat?.name || 'A patient'} scheduled with ${doctorLabel(doc?.name, 'a doctor')} on ${dateStr}.`,
       type: 'appointment',
       metadata: { appointmentId: appointment._id, status: 'confirmed' },
     }, { excludeUserId: createdBy });
@@ -409,13 +418,22 @@ async function updateAppointment(id, data, user, tenantSlug) {
 
   // ── Auto-queue on check-in ────────────────────────────────
   let _queueEntry = null;
-  if (data.status === APPOINTMENT_STATUS.CHECKED_IN && _existingAppointment?.branch) {
+  if (data.status === APPOINTMENT_STATUS.CHECKED_IN && _existingAppointment) {
     try {
+      // Branch-less (legacy) appointment: resolve a branch and persist it on the appointment.
+      let queueBranch = _existingAppointment.branch;
+      if (!queueBranch) {
+        queueBranch = await resolveDefaultBranch(conn, _existingAppointment.doctor);
+        if (queueBranch) {
+          await Appointment.updateOne({ _id: id }, { $set: { branch: queueBranch } });
+        }
+      }
+      if (!queueBranch) throw new Error('no branch could be resolved');
       const queueService = require('../queue/queue.service');
       const entry = await queueService.addToQueue({
         patient: _existingAppointment.patient,
         doctor: _existingAppointment.doctor,
-        branch: _existingAppointment.branch,
+        branch: queueBranch,
         appointment: id,
         priority: 'normal',
       }, tenantSlug);
@@ -437,25 +455,25 @@ async function updateAppointment(id, data, user, tenantSlug) {
     const User = conn.model('User');
     const patient = await Patient.findById(appointment.patient).select('user name').lean();
     const doctor = await User.findById(appointment.doctor).select('name').lean();
-    const doctorName = doctor?.name || 'your doctor';
+    const doctorName = doctorLabel(doctor?.name, 'your doctor');
     const patientName = patient?.name || 'A patient';
     const dateStr = appointment.scheduledAt
-      ? new Date(appointment.scheduledAt).toLocaleDateString()
+      ? formatClinicDateTime(appointment.scheduledAt)
       : '';
     const meta = { appointmentId: appointment._id, status: data.status };
 
     const statusNotifications = {
       [APPOINTMENT_STATUS.CONFIRMED]: {
-        recipients: patient?.user ? [{ id: patient.user, title: 'Appointment Confirmed', message: `Your appointment with Dr. ${doctorName} on ${dateStr} has been confirmed.` }] : [],
+        recipients: patient?.user ? [{ id: patient.user, title: 'Appointment Confirmed', message: `Your appointment with ${doctorName} on ${dateStr} has been confirmed.` }] : [],
       },
       [APPOINTMENT_STATUS.CHECKED_IN]: {
         recipients: [{ id: appointment.doctor, title: 'Patient Checked In', message: `${patientName} has checked in for their appointment.` }],
       },
       [APPOINTMENT_STATUS.IN_PROGRESS]: {
-        recipients: patient?.user ? [{ id: patient.user, title: 'Consultation Started', message: `Your consultation with Dr. ${doctorName} has started.` }] : [],
+        recipients: patient?.user ? [{ id: patient.user, title: 'Consultation Started', message: `Your consultation with ${doctorName} has started.` }] : [],
       },
       [APPOINTMENT_STATUS.COMPLETED]: {
-        recipients: patient?.user ? [{ id: patient.user, title: 'Appointment Completed', message: `Your appointment with Dr. ${doctorName} has been completed.` }] : [],
+        recipients: patient?.user ? [{ id: patient.user, title: 'Appointment Completed', message: `Your appointment with ${doctorName} has been completed.` }] : [],
       },
       [APPOINTMENT_STATUS.CANCELLED]: {
         recipients: [
@@ -483,7 +501,7 @@ async function updateAppointment(id, data, user, tenantSlug) {
       [APPOINTMENT_STATUS.CONFIRMED]: `${patientName}'s appointment on ${dateStr} has been confirmed.`,
       [APPOINTMENT_STATUS.CANCELLED]: `${patientName}'s appointment on ${dateStr} was cancelled.`,
       [APPOINTMENT_STATUS.NO_SHOW]: `${patientName} did not show up for their ${dateStr} appointment.`,
-      [APPOINTMENT_STATUS.COMPLETED]: `${patientName}'s appointment with Dr. ${doctorName} is complete.`,
+      [APPOINTMENT_STATUS.COMPLETED]: `${patientName}'s appointment with ${doctorName} is complete.`,
     };
     const frontDeskTitles = {
       [APPOINTMENT_STATUS.CONFIRMED]: 'Appointment Confirmed',
@@ -581,9 +599,16 @@ async function deleteAppointment(id, user, tenantSlug) {
     }
   }
 
+  // Never leave a stale active status on a deleted record: mark it cancelled first.
+  const TERMINAL = [APPOINTMENT_STATUS.CANCELLED, APPOINTMENT_STATUS.COMPLETED, APPOINTMENT_STATUS.NO_SHOW];
+  const now = new Date();
+  await Appointment.updateOne(
+    { _id: id, status: { $nin: TERMINAL } },
+    { $set: { status: APPOINTMENT_STATUS.CANCELLED, cancelledAt: now } },
+  );
   const appointment = await Appointment.findByIdAndUpdate(
     id,
-    { deletedAt: new Date() },
+    { deletedAt: now },
     { new: true },
   );
   if (!appointment) throw ApiError.notFound('Appointment not found');
@@ -594,7 +619,7 @@ async function deleteAppointment(id, user, tenantSlug) {
   const patient = await Patient.findById(appointment.patient).select('user name').lean();
   const doctor = await User.findById(appointment.doctor).select('name').lean();
   const dateStr = appointment.scheduledAt
-    ? new Date(appointment.scheduledAt).toLocaleDateString()
+    ? formatClinicDateTime(appointment.scheduledAt)
     : '';
   const meta = { appointmentId: appointment._id, cancelledBy: user.userId };
 

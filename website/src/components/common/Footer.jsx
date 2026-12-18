@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Mail, Phone, Facebook, Twitter, Linkedin, Instagram, Shield, Lock, Server } from 'lucide-react';
+import { Mail, Phone, MapPin, Facebook, Twitter, Linkedin, Instagram, Shield, Lock, Server } from 'lucide-react';
 
 const footerLinks = {
   Product: [
@@ -72,12 +72,16 @@ export default function Footer() {
               ))}
             </div>
             <div className="space-y-2 text-sm">
-              <a href="mailto:hello@bestoclinic.com" className="flex items-center gap-2 text-neutral-400 hover:text-white transition-colors">
-                <Mail className="w-4 h-4" /> hello@bestoclinic.com
+              <a href="mailto:contact.bestoclinic@gmail.com" className="flex items-center gap-2 text-neutral-400 hover:text-white transition-colors">
+                <Mail className="w-4 h-4" /> contact.bestoclinic@gmail.com
               </a>
-              <a href="tel:+18001234567" className="flex items-center gap-2 text-neutral-400 hover:text-white transition-colors">
-                <Phone className="w-4 h-4" /> 1-800-123-4567
+              <a href="tel:+919272090926" className="flex items-center gap-2 text-neutral-400 hover:text-white transition-colors">
+                <Phone className="w-4 h-4" /> +91 92720 90926
               </a>
+              <p className="flex items-start gap-2 text-neutral-400">
+                <MapPin className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>Bestowal Systems and Services Pvt. Ltd., 2nd Floor, Wadhwani Plaza, Near Ambedkar Chowk, Pimpri, Pune, Maharashtra, India 411018</span>
+              </p>
             </div>
           </div>
 

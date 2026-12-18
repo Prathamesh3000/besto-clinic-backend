@@ -193,4 +193,28 @@ async function bulkCreateDoctors(rows, tenantSlug) {
   return results;
 }
 
-module.exports = { listDoctors, getDoctorById, createDoctor, updateDoctor, deactivateDoctor, bulkCreateDoctors };
+/**
+ * Give one doctor extra permissions on top of their role (e.g. appointment:create to
+ * fill their own calendar). The admin can only hand out permissions they hold themselves.
+ */
+async function setExtraPermissions(doctorId, extraPermissions, requestingUser, tenantSlug) {
+  const { getEffectivePermissions, clearUserPermissionCache } = require('../role/role.service');
+  const conn = await getTenantConnection(tenantSlug);
+  const User = conn.model('User');
+  const doctor = await User.findOne({ _id: doctorId, role: 'doctor' });
+  if (!doctor) throw ApiError.notFound('Doctor not found');
+
+  const mine = await getEffectivePermissions(requestingUser.role, requestingUser.userId, tenantSlug);
+  const holdsAll = ['super_admin', 'owner'].includes(requestingUser.role); // saved roles can predate newer permissions
+  const notAllowed = holdsAll ? [] : extraPermissions.filter((p) => !mine.includes(p));
+  if (notAllowed.length) {
+    throw ApiError.forbidden(`You cannot grant permissions you do not have: ${notAllowed.join(', ')}`);
+  }
+
+  doctor.extraPermissions = extraPermissions;
+  await doctor.save({ validateModifiedOnly: true });
+  clearUserPermissionCache(tenantSlug, doctorId);
+  return { _id: doctor._id, extraPermissions: doctor.extraPermissions };
+}
+
+module.exports = { setExtraPermissions, listDoctors, getDoctorById, createDoctor, updateDoctor, deactivateDoctor, bulkCreateDoctors };

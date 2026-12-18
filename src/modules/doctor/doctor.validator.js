@@ -3,6 +3,12 @@
 const Joi = require('joi');
 const { bulkRowsSchema } = require('../../utils/bulkRows');
 
+const { ALL_PERMISSION_KEYS } = require('../../config/permissions');
+
+const setDoctorPermissionsSchema = Joi.object({
+  extraPermissions: Joi.array().items(Joi.string().valid(...ALL_PERMISSION_KEYS)).max(100).unique().required(),
+}).options({ stripUnknown: true });
+
 const createDoctorSchema = Joi.object({
   name: Joi.string().trim().min(2).max(100).required(),
   email: Joi.string().email().lowercase().trim().required(),
@@ -74,4 +80,5 @@ const bulkDoctorRowSchema = Joi.object({
 
 const bulkCreateDoctorSchema = bulkRowsSchema();
 
-module.exports = { bulkDoctorRowSchema, createDoctorSchema, updateDoctorSchema, doctorIdParamSchema, bulkCreateDoctorSchema };
+module.exports = {
+  setDoctorPermissionsSchema, bulkDoctorRowSchema, createDoctorSchema, updateDoctorSchema, doctorIdParamSchema, bulkCreateDoctorSchema };

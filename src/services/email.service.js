@@ -78,11 +78,15 @@ async function sendVerificationEmail({ email, name, verificationUrl }) {
 }
 
 async function sendPasswordResetEmail({ email, name, resetUrl }) {
+  // Platform (not clinic-sender) transactional email: must reach any recipient domain,
+  // so the ALLOWED_DOMAINS gate is bypassed.
+  const safeName = String(name || 'there').replace(/[<>&"']/g, '');
   return _send({
     to: email,
     subject: 'Reset your BestoClinic password',
-    html: `<p>Hi ${name},</p><p>Click <a href="${resetUrl}">here</a> to reset your password. Link expires in 30 minutes.</p>`,
-    text: `Hi ${name}, reset your password: ${resetUrl}`,
+    html: `<p>Hi ${safeName},</p><p>We received a request to reset your BestoClinic password. Click <a href="${resetUrl}">here</a> to choose a new one. This link expires in 1 hour and can be used once.</p><p>If you did not request this, you can safely ignore this email - your password will not change.</p>`,
+    text: `Hi ${safeName}, reset your BestoClinic password (link expires in 1 hour, single use): ${resetUrl}\nIf you did not request this, ignore this email.`,
+    skipDomainCheck: true,
   });
 }
 

@@ -27,3 +27,19 @@ exports.remove = async (req, res) => {
   await roleService.deleteRole(req.params.slug, req.tenantSlug);
   res.json(ApiResponse.deleted('Role deleted'));
 };
+
+// Modules that belong to the platform owner, not to a clinic's roles.
+const PLATFORM_ONLY_GROUPS = new Set(['auth', 'legacy', 'plan', 'promotion', 'tenant', 'featureFlag', 'subscription', 'job', 'application', 'credit']);
+
+exports.permissionCatalog = async (req, res) => {
+  const { PERMISSIONS } = require('../../config/permissions');
+  const groups = {};
+  for (const key of Object.values(PERMISSIONS)) {
+    const [group] = key.split(':');
+    if (PLATFORM_ONLY_GROUPS.has(group)) continue;
+    (groups[group] = groups[group] || []).push(key);
+  }
+  res.json(ApiResponse.success('Permission catalog', {
+    groups: Object.entries(groups).map(([key, perms]) => ({ key, perms })),
+  }));
+};

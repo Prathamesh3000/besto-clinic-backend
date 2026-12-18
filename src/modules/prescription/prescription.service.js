@@ -1,5 +1,7 @@
 'use strict';
 
+const { doctorLabel } = require('../../utils/messageFormat');
+
 const ApiError = require('../../utils/ApiError');
 const { parsePagination } = require('../../utils/pagination');
 const { PRESCRIPTION_STATUS } = require('../../config/constants');
@@ -109,7 +111,7 @@ async function createPrescription(data, tenantSlug, userId) {
     await notifyAndEmit({
       recipient: patient.user,
       title: 'New Prescription',
-      message: `Dr. ${doctor?.name || 'Your doctor'} has issued a new prescription for you.`,
+      message: `${doctorLabel(doctor?.name, 'Your doctor')} has issued a new prescription for you.`,
       type: 'appointment',
       metadata: { prescriptionId: prescription._id },
     }, tenantSlug);
@@ -196,7 +198,7 @@ async function cancelPrescription(id, tenantSlug) {
     await notifyAndEmit({
       recipient: patient.user,
       title: 'Prescription Cancelled',
-      message: `A prescription from Dr. ${doctor?.name || 'your doctor'} has been cancelled.`,
+      message: `A prescription from ${doctorLabel(doctor?.name, 'your doctor')} has been cancelled.`,
       type: 'alert',
       metadata: { prescriptionId: prescription._id },
     }, tenantSlug);

@@ -235,7 +235,10 @@ export default function TenantLogin() {
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-neutral-900/70 mb-1.5">Password</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-medium text-neutral-900/70">Password</label>
+              <Link to={`/clinic/forgot-password?email=${encodeURIComponent(email.trim())}&clinicCode=${encodeURIComponent(clinicCode || '')}`} className="text-xs text-primary-600 hover:text-primary-700 font-medium">Forgot password?</Link>
+            </div>
             <div className="relative">
               <input
                 type={showPw ? 'text' : 'password'}
@@ -403,7 +406,10 @@ export default function TenantLogin() {
 
           {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-neutral-900/70 mb-1.5">Password</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-sm font-medium text-neutral-900/70">Password</label>
+              <Link to={`/clinic/forgot-password?email=${encodeURIComponent(email.trim())}&clinicCode=${encodeURIComponent(selectedClinic?.clinicCode || '')}`} className="text-xs text-primary-600 hover:text-primary-700 font-medium">Forgot password?</Link>
+            </div>
             <div className="relative">
               <input
                 type={showPw ? 'text' : 'password'}

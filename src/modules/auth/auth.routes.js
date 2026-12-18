@@ -8,14 +8,19 @@ const { authenticate } = require('../../middleware/authenticate');
 const {tenantResolver} = require('../../middleware/tenantResolver');
 const { clinicWritableGuard: writableGuard } = require('../../middleware/featureGuard');
 const { authLimiter } = require('../../middleware/rateLimiter');
+const { resetRequestLimiters, resetSubmitLimiter } = require('./passwordReset.limiters');
 const {
   registerSchema, loginSchema, refreshSchema,
-  forgotPasswordSchema, resetPasswordSchema, registerDeviceSchema,
+  forgotPasswordSchema, resetPasswordSchema, platformResetPasswordSchema, registerDeviceSchema,
   reminderSettingsSchema, testNotificationSchema,
 } = require('./auth.validator');
 
 // Platform login (NO tenant context required)
 router.post('/platform/login', /* authLimiter(), */ validate(loginSchema), asyncHandler(ctrl.platformLogin));
+
+// Platform forgot / reset password (NO tenant context)
+router.post('/platform/forgot-password', ...resetRequestLimiters, validate(forgotPasswordSchema), asyncHandler(ctrl.platformForgotPassword));
+router.post('/platform/reset-password', resetSubmitLimiter, validate(platformResetPasswordSchema), asyncHandler(ctrl.platformResetPassword));
 
 // All other auth routes need tenant context
 router.use(tenantResolver());
@@ -24,8 +29,8 @@ router.use(tenantResolver());
 router.post('/register',        /* authLimiter(), */ validate(registerSchema), writableGuard(),      asyncHandler(ctrl.register));
 router.post('/login',           /* authLimiter(), */ validate(loginSchema),          asyncHandler(ctrl.login));
 router.post('/refresh',         /* authLimiter(), */ validate(refreshSchema),        asyncHandler(ctrl.refresh));
-router.post('/forgot-password', /* authLimiter(), */ validate(forgotPasswordSchema), asyncHandler(ctrl.forgotPassword));
-router.post('/reset-password',  /* authLimiter(), */ validate(resetPasswordSchema),  asyncHandler(ctrl.resetPassword));
+router.post('/forgot-password', ...resetRequestLimiters, validate(forgotPasswordSchema), asyncHandler(ctrl.forgotPassword));
+router.post('/reset-password',  resetSubmitLimiter, validate(resetPasswordSchema),  asyncHandler(ctrl.resetPassword));
 
 // Protected — tenantResolver() is called again AFTER authenticate() so that
 // the cross-check (JWT tenantSlug vs header) runs with req.user already set.

@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { useTenantAuth } from '../TenantAuthContext';
 import {
-  getAnalyticsSummary, listAppointments, getCurrentQueue,
+  listAppointments, getCurrentQueue, listBranches,
 } from '../api';
 import { ErrorAlert } from '../../platform/components/shared';
 import { initSocket, getSocket } from '../../lib/socket';
@@ -19,17 +19,17 @@ function getGreeting() {
   return 'Good evening';
 }
 
-const todayISO = () => {
+// Appointment times are stored as clinic wall time with a Z suffix, so the
+// window is built from the LOCAL calendar date string, never toISOString().
+const localDateStr = () => {
   const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 };
+const todayISO = () => `${localDateStr()}T00:00:00.000Z`;
+const todayEndISO = () => `${localDateStr()}T23:59:59.999Z`;
 
-const todayEndISO = () => {
-  const d = new Date();
-  d.setHours(23, 59, 59, 999);
-  return d.toISOString();
-};
+const idOf = (b) => (b && typeof b === 'object' ? (b._id || b.id) : b) || null;
 
 /* ─── Stat cards config (read-only — no revenue) ── */
 const STAT_CARDS = [
@@ -151,71 +151,77 @@ export default function SupportDashboard() {
   const [apptLoading, setApptLoading] = useState(true);
   const [queue, setQueue] = useState([]);
   const [queueLoading, setQueueLoading] = useState(true);
+  const [queueError, setQueueError] = useState(false);
 
 
   // ─── Data Fetching ────────────────────────────────
+  // Queue is branch-scoped: use the user's branch, else every branch the role
+  // can read (merged), mirroring Dashboard/index.jsx.
+  const loadQueue = useCallback(async () => {
+    try {
+      let ids = [idOf(user?.branch)].filter(Boolean);
+      if (ids.length === 0) {
+        const brRes = await listBranches();
+        const list = brRes?.data?.branches || brRes?.data || brRes?.branches || (Array.isArray(brRes) ? brRes : []);
+        ids = list.map(idOf).filter(Boolean);
+      }
+      if (ids.length === 0) {
+        setQueue([]);
+        setQueueError(false);
+        return;
+      }
+      const results = await Promise.allSettled(ids.map((id) => getCurrentQueue({ branch: id })));
+      if (results.every((r) => r.status === 'rejected')) {
+        console.warn('[SupportDashboard] Queue failed:', results[0].reason);
+        setQueueError(true);
+        return;
+      }
+      const merged = results.flatMap((r) => {
+        if (r.status !== 'fulfilled') return [];
+        const d = r.value?.data?.queue || r.value?.data || r.value;
+        return Array.isArray(d) ? d : [];
+      });
+      setQueue(merged);
+      setStats((prev) => ({ ...prev, queueWaiting: merged.filter((e) => e.status === 'waiting').length }));
+      setQueueError(false);
+    } catch (err) {
+      console.warn('[SupportDashboard] Queue failed:', err);
+      setQueueError(true);
+    } finally {
+      setQueueLoading(false);
+    }
+  }, [user?.branch]);
+
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [summaryRes, apptsRes, queueRes] = await Promise.allSettled([
-        getAnalyticsSummary(),
-        listAppointments({ from: todayISO(), to: todayEndISO(), limit: 200, sort: 'scheduledAt' }),
-        getCurrentQueue(),
+      const [apptsRes] = await Promise.all([
+        Promise.allSettled([
+          listAppointments({ from: todayISO(), to: todayEndISO(), limit: 200, sort: 'scheduledAt' }),
+        ]).then((r) => r[0]),
+        loadQueue(),
       ]);
 
-      // Analytics summary
-      if (summaryRes.status === 'fulfilled') {
-        const s = summaryRes.value?.data || summaryRes.value || {};
-        setStats({
-          todayAppts: s?.appointments?.today ?? 0,
-          queueWaiting: 0,
-          checkedIn: 0,
-          walkIns: 0,
-          noShows: 0,
-        });
-      } else {
-        console.warn('[SupportDashboard] Analytics failed:', summaryRes.reason);
-      }
-
-      // Appointments
+      // Appointments (today's count, check-ins, walk-ins and no-shows all derive from this list)
       if (apptsRes.status === 'fulfilled') {
         const appts = apptsRes.value?.data?.appointments || apptsRes.value?.data || [];
         setAppointments(appts);
         const checkedIn = appts.filter(a => a.status === 'checked_in').length;
         const walkIns = appts.filter(a => a.source === 'walk_in').length;
         const noShows = appts.filter(a => a.status === 'no_show').length;
-        setStats(prev => ({ ...prev, checkedIn, walkIns, noShows }));
+        setStats(prev => ({ ...prev, todayAppts: appts.length, checkedIn, walkIns, noShows }));
       } else {
         console.warn('[SupportDashboard] Appointments failed:', apptsRes.reason);
+        setError('Failed to load today\'s appointments. Please try again.');
       }
       setApptLoading(false);
-
-      // Queue
-      if (queueRes.status === 'fulfilled') {
-        const q = queueRes.value?.data?.queue || queueRes.value?.data || [];
-        setQueue(q);
-        const waiting = q.filter(e => e.status === 'waiting').length;
-        setStats(prev => ({ ...prev, queueWaiting: waiting }));
-      } else {
-        console.warn('[SupportDashboard] Queue failed:', queueRes.reason);
-      }
-      setQueueLoading(false);
-
-      // If all three failed, show error
-      if (
-        summaryRes.status === 'rejected' &&
-        apptsRes.status === 'rejected' &&
-        queueRes.status === 'rejected'
-      ) {
-        setError('Failed to load dashboard data. Please try again.');
-      }
     } catch (err) {
       setError(err.message || 'Failed to load dashboard');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [loadQueue]);
 
 
   // ─── WebSocket ────────────────────────────────────
@@ -311,7 +317,7 @@ export default function SupportDashboard() {
           <TodayTimeline appointments={appointments} loading={apptLoading} />
         </div>
         <div className="lg:col-span-5">
-          <LiveQueueMonitor queue={queue} loading={queueLoading} />
+          <LiveQueueMonitor queue={queue} loading={queueLoading} error={queueError} onRetry={loadQueue} />
         </div>
       </div>
 

@@ -37,6 +37,12 @@ async function request(path, options = {}) {
   });
 
   if (res.status === 401) {
+    // Only an authentication failure ends the session. Other 401s (e.g. a payment
+    // gateway rejection) must surface as a normal error instead of logging the user out.
+    const body = await res.clone().json().catch(() => ({}));
+    const msg = String(body.message || '');
+    const isAuthFailure = !msg || /token|authorization|session|unauthori[sz]ed|authenticat|revoked|expired/i.test(msg);
+    if (!isAuthFailure) throw new Error(msg);
     if (_suppressAuthRedirect) {
       // During active video calls, don't hard-redirect — let the caller handle the error
       throw new Error('Session expired');

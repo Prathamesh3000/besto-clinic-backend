@@ -13,6 +13,7 @@ import {
 import { useSafePatientAuth } from '../../hooks/useSafeAuth';
 import { Pagination } from '../../platform/components/shared.jsx';
 import { stripDrPrefix } from '../../utils/doctorName';
+import { freqLabel } from '../utils/frequency';
 
 /* ─── Shared tokens (matching Dashboard) ───────── */
 
@@ -123,7 +124,7 @@ export default function PatientHealth() {
       const res = await listPatientPrescriptions(activePatientId, p);
       const d = res.data || res;
       setRxList(Array.isArray(d) ? d : d.data || d.items || []);
-      setRxTotal(d.total || 0);
+      setRxTotal(res.meta?.total ?? d.total ?? 0);
     } catch { setRxList([]); }
     finally { setRxLoading(false); }
   }, [activePatientId, rxPage, rxView]);
@@ -135,7 +136,7 @@ export default function PatientHealth() {
       const res = await getMedicalHistory(activePatientId, { page: recPage, limit: PAGE });
       const d = res.data || res;
       setRecs(Array.isArray(d) ? d : d.data || d.items || []);
-      setRecTotal(d.total || 0);
+      setRecTotal(res.meta?.total ?? d.total ?? 0);
     } catch { setRecs([]); }
     finally { setRecLoading(false); }
   }, [activePatientId, recPage]);
@@ -461,7 +462,7 @@ export default function PatientHealth() {
                           {meds.map((med, i) => (
                             <div key={i} className="text-xs text-neutral-500 pl-2 border-l-2 border-secondary-200">
                               <span className="font-medium text-neutral-700">{med.name}</span>
-                              {med.frequency && <span> — {med.frequency}</span>}
+                              {med.frequency && <span> — {freqLabel(med.frequency)}</span>}
                               {med.duration && <span> · {med.duration}</span>}
                               {med.instructions && <p className="text-[11px] text-neutral-400 mt-0.5 italic">{med.instructions}</p>}
                             </div>
@@ -657,7 +658,8 @@ export default function PatientHealth() {
                         <div className="flex flex-wrap gap-1.5 mt-2">
                           {teeth.slice(0, 3).map((t, i) => (
                             <span key={i} className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-100">
-                              #{t.number || t.toothNumber} {t.procedure || t.condition || ''}
+                              #{t.tooth || t.number || t.toothNumber}{' '}
+                              {(Array.isArray(t.conditions) && t.conditions.length ? t.conditions.join(', ') : (t.procedure || t.condition || ''))}
                             </span>
                           ))}
                           {attachments.length > 0 && (

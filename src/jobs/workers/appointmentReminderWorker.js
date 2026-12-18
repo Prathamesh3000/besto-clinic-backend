@@ -13,29 +13,31 @@ const logger = require('../../utils/logger');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const fcmService = require('../../services/fcm.service');
 const { APPOINTMENT_STATUS } = require('../../config/constants');
+const { doctorLabel } = require('../../utils/messageFormat');
 
 /**
  * Generate a human-friendly reminder message based on timing.
  */
 function _buildReminderMessage(doctorName, minutesBefore) {
+  doctorName = doctorLabel(doctorName, 'your doctor');
   if (minutesBefore === 0) {
-    return `Dr. ${doctorName} has sent you a reminder about your appointment. Please confirm your attendance.`;
+    return `${doctorName} has sent you a reminder about your appointment. Please confirm your attendance.`;
   }
   if (minutesBefore < 60) {
-    return `Your appointment with Dr. ${doctorName} is in ${minutesBefore} minutes. Please confirm your attendance.`;
+    return `Your appointment with ${doctorName} is in ${minutesBefore} minutes. Please confirm your attendance.`;
   }
   if (minutesBefore === 60) {
-    return `Your appointment with Dr. ${doctorName} is in 1 hour. Please confirm your attendance.`;
+    return `Your appointment with ${doctorName} is in 1 hour. Please confirm your attendance.`;
   }
   if (minutesBefore < 1440) {
     const hours = Math.round(minutesBefore / 60);
-    return `Your appointment with Dr. ${doctorName} is in ${hours} hours. Please confirm your attendance.`;
+    return `Your appointment with ${doctorName} is in ${hours} hours. Please confirm your attendance.`;
   }
   if (minutesBefore === 1440) {
-    return `Reminder: You have an appointment tomorrow with Dr. ${doctorName}. Please confirm your attendance.`;
+    return `Reminder: You have an appointment tomorrow with ${doctorName}. Please confirm your attendance.`;
   }
   const days = Math.round(minutesBefore / 1440);
-  return `Reminder: You have an appointment in ${days} days with Dr. ${doctorName}. Please confirm your attendance.`;
+  return `Reminder: You have an appointment in ${days} days with ${doctorName}. Please confirm your attendance.`;
 }
 
 function createAppointmentReminderWorker() {

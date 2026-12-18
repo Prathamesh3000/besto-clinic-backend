@@ -51,7 +51,8 @@ async function getCurrentQueue(query, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const QueueEntry = conn.model('QueueEntry');
 
-  if (!query.branch) {
+  // A doctor's own view (doctor dashboard) is scoped by doctor and needs no branch.
+  if (!query.branch && !query.doctor) {
     throw ApiError.badRequest('Branch is required to fetch the current queue');
   }
 
@@ -59,10 +60,11 @@ async function getCurrentQueue(query, tenantSlug) {
   today.setHours(0, 0, 0, 0);
 
   const filter = {
-    branch: query.branch,
     status: { $in: [QUEUE_STATUS.WAITING, QUEUE_STATUS.IN_CONSULTATION] },
     createdAt: { $gte: today },
   };
+  if (query.branch) filter.branch = query.branch;
+  if (query.doctor) filter.doctor = query.doctor;
 
   const items = await QueueEntry.find(filter)
     .sort({ priority: 1, tokenNumber: 1 })

@@ -22,9 +22,11 @@ export function PatientAuthProvider({ children }) {
       .then((res) => {
         const list = res.data || [];
         setPatients(list);
-        // Auto-select first patient if none selected or saved ID is invalid
+        // Default to the signed-in user's own record (not a dependent) when no valid saved ID
         if (list.length > 0 && !list.find((p) => p._id === activePatientId)) {
-          const firstId = list[0]._id;
+          const uid = String(user?._id || user?.id || '');
+          const own = uid ? list.find((p) => String(p.user?._id || p.user || '') === uid) : null;
+          const firstId = (own || list[0])._id;
           setActivePatientId(firstId);
           localStorage.setItem('active_patient_id', firstId);
         }
@@ -38,8 +40,10 @@ export function PatientAuthProvider({ children }) {
     localStorage.setItem('active_patient_id', patientId);
   }, []);
 
+  const uid = String(user?._id || user?.id || '');
+  const ownPatient = uid ? patients.find((p) => String(p.user?._id || p.user || '') === uid) : null;
   const activePatient =
-    patients.find((p) => p._id === activePatientId) || patients[0] || null;
+    patients.find((p) => p._id === activePatientId) || ownPatient || patients[0] || null;
 
   return (
     <PatientContext.Provider

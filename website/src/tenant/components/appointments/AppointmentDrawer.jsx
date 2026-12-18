@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { Drawer } from '../../../platform/components/shared';
 import {
-  getAppointment, updateAppointment, cancelAppointment,
+  getAppointment, updateAppointment,
   listVideoSessions, createVideoSession,
   listInvoices, listPrescriptions,
   adminRescheduleAppointment, cancelAppointmentWithRefund,
@@ -153,10 +153,9 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
     setUpdating(true);
     setError('');
     try {
-      if (nextStatus === 'cancelled' && cancelReason) {
-        await updateAppointment(appointmentId, { status: 'cancelled', cancelReason });
-      } else if (nextStatus === 'cancelled') {
-        await cancelAppointment(appointmentId);
+      if (nextStatus === 'cancelled') {
+        // Always a status change (reason optional) so the record stays visible as Cancelled.
+        await updateAppointment(appointmentId, cancelReason ? { status: 'cancelled', cancelReason } : { status: 'cancelled' });
       } else {
         const res = await updateAppointment(appointmentId, { status: nextStatus });
         const data = res?.data || res;

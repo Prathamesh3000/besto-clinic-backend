@@ -14,7 +14,7 @@ exports.getById = async (req, res) => {
 };
 
 exports.create = async (req, res) => {
-  const staff = await staffService.createStaff(req.body, req.tenantSlug);
+  const staff = await staffService.createStaff(req.body, req.tenantSlug, req.user);
   res.status(201).json(ApiResponse.created('Staff member created', staff));
 };
 
@@ -29,7 +29,7 @@ exports.remove = async (req, res) => {
 };
 
 exports.bulkCreate = async (req, res) => {
-  const result = await staffService.bulkCreateStaff(req.body.rows, req.tenantSlug);
+  const result = await staffService.bulkCreateStaff(req.body.rows, req.tenantSlug, req.user);
   res.status(201).json(ApiResponse.created('Bulk import completed', result));
 };
 

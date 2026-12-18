@@ -46,7 +46,7 @@ const statusHistoryEntrySchema = new mongoose.Schema(
     from: { type: String, enum: [...ALL_STATUS_VALUES, 'none'], required: true },
     to: { type: String, enum: ALL_STATUS_VALUES, required: true },
     reason: { type: String, maxlength: 500 },
-    triggeredBy: { type: String, enum: ['system', 'admin', 'webhook', 'cron'], default: 'system' },
+    triggeredBy: { type: String, enum: ['system', 'admin', 'webhook', 'cron', 'clinic'], default: 'system' },
     timestamp: { type: Date, default: Date.now },
   },
   { _id: false },
@@ -227,7 +227,7 @@ subscriptionSchema.index({ 'scheduledChange.effectiveAt': 1 }, { sparse: true })
  *
  * @param {string} newStatus — target status
  * @param {string} [reason] — human-readable reason
- * @param {'system'|'admin'|'webhook'|'cron'} [triggeredBy='system']
+ * @param {'system'|'admin'|'webhook'|'cron'|'clinic'} [triggeredBy='system']
  * @returns {Subscription} — this (unsaved — caller must .save())
  */
 subscriptionSchema.methods.transition = function (newStatus, reason, triggeredBy = 'system') {

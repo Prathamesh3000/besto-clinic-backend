@@ -149,6 +149,7 @@ import PatientDependents from './patient/pages/PatientDependents';
 import PatientConsultationDetail from './patient/pages/PatientConsultationDetail';
 import SharedRecordView from './patient/pages/SharedRecordView';
 import PatientLogin from './patient/pages/PatientLogin';
+import { ForgotPasswordPage, ResetPasswordPage } from './components/auth/PasswordResetPages';
 import { PatientAuthProvider } from './patient/PatientAuthContext';
 
 /* Public Career Portal */
@@ -201,6 +202,8 @@ export default function App() {
 
         {/* Patient login (email-first flow) */}
         <Route path="patient/login" element={<PatientLogin />} />
+        <Route path="patient/forgot-password" element={<ForgotPasswordPage variant="patient" />} />
+        <Route path="patient/reset-password" element={<ResetPasswordPage variant="patient" />} />
 
         {/* Patient registration (from chatbot doctor discovery funnel) */}
         <Route path="patient/register" element={<PatientRegister />} />
@@ -213,6 +216,8 @@ export default function App() {
         <Route path="platform" element={<PlatformAuthProvider><Outlet /></PlatformAuthProvider>}>
           {/* Public login route */}
           <Route path="login" element={<PlatformLogin />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage variant="platform" />} />
+          <Route path="reset-password" element={<ResetPasswordPage variant="platform" />} />
 
           {/* Protected platform routes */}
           <Route element={<PlatformProtectedRoute><PlatformLayout /></PlatformProtectedRoute>}>
@@ -239,6 +244,8 @@ export default function App() {
         <Route path="clinic" element={<TenantAuthProvider><Outlet /></TenantAuthProvider>}>
           {/* Public login route */}
           <Route path="login" element={<TenantLogin />} />
+          <Route path="forgot-password" element={<ForgotPasswordPage variant="clinic" />} />
+          <Route path="reset-password" element={<ResetPasswordPage variant="clinic" />} />
 
           {/* Protected clinic routes */}
           <Route element={<TenantProtectedRoute><TenantLayout /></TenantProtectedRoute>}>

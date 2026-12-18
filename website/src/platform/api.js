@@ -296,3 +296,23 @@ export const updateLead = (slug, data) =>
   request(`/platform/leads/${slug}`, { method: 'PATCH', body: data });
 export const addLeadNote = (slug, text) =>
   request(`/platform/leads/${slug}/notes`, { method: 'POST', body: { text } });
+
+// ─── Forgot / reset password (platform users; public, no auth) ───
+const postPlatformPublic = async (path, body) => {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.message || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+};
+export const platformForgotPassword = (email) =>
+  postPlatformPublic('/auth/platform/forgot-password', { email: email.trim().toLowerCase() });
+export const platformResetPassword = ({ token, newPassword }) =>
+  postPlatformPublic('/auth/platform/reset-password', { token, newPassword });

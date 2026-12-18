@@ -16,4 +16,10 @@ router.get(
   asyncHandler(ctrl.getStats),
 );
 
+router.get(
+  '/reports-summary',
+  authorize(PERMISSIONS.REPORT_GENERATE),
+  asyncHandler(ctrl.getReportsSummary),
+);
+
 module.exports = router;

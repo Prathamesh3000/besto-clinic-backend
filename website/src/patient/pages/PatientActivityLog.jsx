@@ -7,7 +7,8 @@ import {
   ArrowUpRight, Globe, UserCheck,
 } from 'lucide-react';
 import { getAccessLog } from '../api';
-import { useSafePatientAuth } from '../../hooks/useSafeAuth';
+import { useSafePatientAuth, useSafeTenantAuth } from '../../hooks/useSafeAuth';
+import { fmtTimeIST, dayGroupLabelIST, dayKeyIST } from '../utils/istTime';
 import { Pagination } from '../../platform/components/shared';
 
 /* ─── Design tokens ──────────────────────────────── */
@@ -26,21 +27,8 @@ const fmtDate = (d) => {
   return `${dt.getUTCDate()} ${months[dt.getUTCMonth()]} ${dt.getUTCFullYear()}`;
 };
 
-const fmtTime = (d) => {
-  const dt = new Date(d); const h = dt.getUTCHours(); const m = dt.getUTCMinutes();
-  return `${String(h % 12 || 12).padStart(2,'0')}:${String(m).padStart(2,'0')} ${h >= 12 ? 'PM' : 'AM'}`;
-};
-
-const fmtDateGroup = (d) => {
-  const date = new Date(d);
-  const today = new Date();
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  if (date.toDateString() === today.toDateString()) return 'Today';
-  if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return date.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-};
+const fmtTime = fmtTimeIST;
+const fmtDateGroup = dayGroupLabelIST;
 
 /* ─── Config maps ────────────────────────────────── */
 
@@ -77,7 +65,7 @@ function groupByDate(items) {
   const groups = [];
   let currentKey = null;
   for (const item of items) {
-    const key = new Date(item.createdAt).toDateString();
+    const key = dayKeyIST(item.createdAt);
     if (key !== currentKey) {
       currentKey = key;
       groups.push({ dateLabel: fmtDateGroup(item.createdAt), items: [] });
@@ -349,6 +337,8 @@ export default function PatientActivityLog() {
 /* ─── Sub-components ──────────────────────────────── */
 
 function LogRow({ entry }) {
+  const { user: currentUser } = useSafeTenantAuth();
+  const currentUserId = String(currentUser?._id || currentUser?.id || currentUser?.userId || '');
   const res  = RESOURCE[entry.resource] || RESOURCE.profile;
   const act  = ACCESS_TYPE[entry.accessType] || ACCESS_TYPE.view;
   const ResIcon = res.icon;
@@ -383,6 +373,11 @@ function LogRow({ entry }) {
                   <Globe className="h-3 w-3 text-neutral-400" />
                   External viewer
                   {entry.ipAddress && <span className="text-neutral-300 ml-1">({entry.ipAddress})</span>}
+                </span>
+              ) : actor?.name && currentUserId && String(actor._id || actor.id || actor) === currentUserId ? (
+                <span className="text-[11px] text-neutral-500 flex items-center gap-1">
+                  <UserCheck className="h-3 w-3 text-neutral-400" />
+                  <span className="font-medium text-neutral-600">You</span>
                 </span>
               ) : actor?.name ? (
                 <span className="text-[11px] text-neutral-500 flex items-center gap-1">

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { usePlatformAuth } from '../AuthContext';
 import { Shield, Eye, EyeOff, Lock, ArrowRight, BarChart3, Building2, Settings } from 'lucide-react';
@@ -204,7 +204,10 @@ export default function PlatformLogin() {
 
             {/* Password */}
             <div>
-              <label className="block text-sm font-medium text-neutral-900/70 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-sm font-medium text-neutral-900/70">Password</label>
+                <Link to="/platform/forgot-password" className="text-xs text-primary-600 hover:text-primary-700 font-medium">Forgot password?</Link>
+              </div>
               <div className="relative">
                 <input
                   type={showPw ? 'text' : 'password'}

@@ -7,6 +7,7 @@ const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
 const { uploadFile } = require('../../services/storage.service');
 const { notifyAndEmit } = require('../../utils/notifyAndEmit');
+const { doctorLabel } = require('../../utils/messageFormat');
 
 /** Get required angles for a scan based on its mode */
 function _getRequiredAngles(scanMode) {
@@ -428,7 +429,7 @@ async function reviewScan(id, reviewData, tenantSlug, user) {
     await notifyAndEmit({
       recipient: patient.user,
       title: 'Scan Review Complete',
-      message: `Dr. ${doctor?.name || 'Your doctor'} has reviewed your dental scan.`,
+      message: `${doctorLabel(doctor?.name, 'Your doctor')} has reviewed your dental scan.`,
       type: 'dental_scan',
       metadata: {
         scanId: id,

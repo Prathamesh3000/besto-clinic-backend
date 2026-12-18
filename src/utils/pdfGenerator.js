@@ -1,5 +1,7 @@
 'use strict';
 
+const { doctorLabel } = require('./messageFormat');
+
 const ApiError = require('./ApiError');
 const logger = require('./logger');
 
@@ -154,7 +156,7 @@ async function generateInvoicePdf(invoice, clinic) {
     // ── Doctor ──
     if (invoice.doctor) {
       y += 10;
-      doc.fontSize(9).text(`Treating Doctor: Dr. ${_str(invoice.doctor.name)}${invoice.doctor.specialization ? ` (${_str(invoice.doctor.specialization)})` : ''}`, 50, y);
+      doc.fontSize(9).text(`Treating Doctor: ${doctorLabel(_str(invoice.doctor.name))}${invoice.doctor.specialization ? ` (${_str(invoice.doctor.specialization)})` : ''}`, 50, y);
     }
 
     // ── Notes ──

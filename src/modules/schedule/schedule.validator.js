@@ -68,6 +68,8 @@ const leaveSchema = Joi.object({
   reason: Joi.string().max(500).allow('', null),
   leaveType: Joi.string().valid('planned', 'sick', 'personal', 'conference', 'other').default('planned'),
   branch: Joi.string().hex().length(24).allow(null).default(null),
+  // Only honoured on the admin route; the doctor self-request controller forces 'pending'
+  status: Joi.string().valid('pending', 'approved'),
 });
 
 const doctorIdParamSchema = Joi.object({

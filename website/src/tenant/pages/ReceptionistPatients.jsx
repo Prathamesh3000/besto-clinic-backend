@@ -231,18 +231,13 @@ export default function ReceptionistPatients() {
       const data = res.data || res;
       const list = data.patients || data || [];
       setPatients(list);
-      setTotal(data.pagination?.total ?? list.length);
+      setTotal(res.meta?.total ?? list.length);
 
-      // Compute counts
-      const thisMonth = new Date();
-      thisMonth.setDate(1);
-      thisMonth.setHours(0, 0, 0, 0);
-      setCounts({
-        total: data.pagination?.total ?? list.length,
-        male: list.filter((p) => p.gender === 'male').length,
-        female: list.filter((p) => p.gender === 'female').length,
-        recent: list.filter((p) => p.createdAt && new Date(p.createdAt) >= thisMonth).length,
-      });
+      // Clinic-wide numbers; search, filters and paging don't change them
+      const stats = res.meta?.stats;
+      if (stats) {
+        setCounts({ total: stats.total, male: stats.male, female: stats.female, recent: stats.newThisMonth });
+      }
       setStatsLoading(false);
     } catch (err) {
       setError(err.message || 'Failed to load patients');

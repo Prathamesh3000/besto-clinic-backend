@@ -2,6 +2,9 @@
 
 const authService = require('./auth.service');
 const ApiResponse = require('../../utils/ApiResponse');
+const ApiError = require('../../utils/ApiError');
+const Clinic = require('../../models/platform/Clinic');
+const passwordReset = require('./passwordReset.service');
 
 exports.register = async (req, res) => {
   const result = await authService.register(req.body, req.tenantSlug);
@@ -24,30 +27,36 @@ exports.logout = async (req, res) => {
 };
 
 exports.forgotPassword = async (req, res) => {
-  const result = await authService.forgotPassword(req.body.email, req.tenantSlug);
-
-  // In production, send email. For now, return token in dev only.
-  if (result && process.env.NODE_ENV === 'development') {
-    return res.status(200).json(
-      ApiResponse.success('Password reset email sent', { resetToken: result.resetToken }),
-    );
-  }
-
-  // Always respond 200 to prevent email enumeration
-  res.status(200).json(ApiResponse.success('If the email exists, a reset link has been sent'));
+  // Tenant comes from the x-tenant-id header. Token is emailed, never returned.
+  const clinic = await Clinic.findOne({ slug: req.tenantSlug, deletedAt: null }).select('slug clinicCode').lean();
+  if (clinic) await passwordReset.requestTenantReset(req.body.email, clinic);
+  res.status(200).json(ApiResponse.success(passwordReset.GENERIC_MESSAGE));
 };
 
 exports.resetPassword = async (req, res) => {
-  await authService.resetPassword(req.body.token, req.body.password, req.tenantSlug);
+  const clinic = await Clinic.findOne({ slug: req.tenantSlug, deletedAt: null }).select('slug clinicCode').lean();
+  if (!clinic) throw ApiError.badRequest('This reset link is invalid or has expired. Please request a new one.');
+  await passwordReset.resetTenantPassword({ token: req.body.token, newPassword: req.body.password, clinic });
   res.status(200).json(ApiResponse.success('Password reset successful — please login'));
+};
+
+exports.platformForgotPassword = async (req, res) => {
+  await passwordReset.requestPlatformReset(req.body.email);
+  res.status(200).json(ApiResponse.success(passwordReset.GENERIC_MESSAGE));
+};
+
+exports.platformResetPassword = async (req, res) => {
+  await passwordReset.resetPlatformPassword({ token: req.body.token, newPassword: req.body.newPassword });
+  res.status(200).json(ApiResponse.success('Password reset successful — please sign in'));
 };
 
 exports.me = async (req, res) => {
   const { getTenantModel } = require('../../db/dbManager');
-  const { getRolePermissions } = require('../role/role.service');
+  const { getEffectivePermissions, clearUserPermissionCache } = require('../role/role.service');
   const User = await getTenantModel(req, 'User');
   const user = await User.findById(req.user.userId);
-  const permissions = user ? await getRolePermissions(user.role, req.tenantSlug) : [];
+  clearUserPermissionCache(req.tenantSlug, req.user.userId); // /me is how the app refreshes — never serve a stale grant
+  const permissions = user ? await getEffectivePermissions(user.role, user._id, req.tenantSlug) : [];
   res.status(200).json(ApiResponse.success('Current user', { ...user.toJSON(), permissions }));
 };
 

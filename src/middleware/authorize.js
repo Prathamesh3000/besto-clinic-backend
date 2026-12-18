@@ -19,12 +19,12 @@ const ApiError = require('../utils/ApiError');
 const { ROLE_PERMISSIONS, ALL_PERMISSION_KEYS } = require('../config/permissions');
 
 // Lazy-loaded to avoid circular dependency at startup
-let _getRolePermissions;
-function _resolvePerms(role, tenantSlug) {
-  if (!_getRolePermissions) {
-    _getRolePermissions = require('../modules/role/role.service').getRolePermissions;
+let _getEffective;
+function _resolvePerms(role, tenantSlug, userId) {
+  if (!_getEffective) {
+    _getEffective = require('../modules/role/role.service').getEffectivePermissions;
   }
-  return _getRolePermissions(role, tenantSlug);
+  return _getEffective(role, userId, tenantSlug);
 }
 
 /**
@@ -47,7 +47,7 @@ function authorize(...requiredPermissions) {
       return next(ApiError.unauthorized());
     }
 
-    const userPerms = await _resolvePerms(req.user.role, req.tenantSlug);
+    const userPerms = await _resolvePerms(req.user.role, req.tenantSlug, req.user.userId);
     const hasAll = requiredPermissions.every((p) => userPerms.includes(p));
 
     if (!hasAll) {
@@ -82,7 +82,7 @@ function authorizeAny(...permissions) {
       return next(ApiError.unauthorized());
     }
 
-    const userPerms = await _resolvePerms(req.user.role, req.tenantSlug);
+    const userPerms = await _resolvePerms(req.user.role, req.tenantSlug, req.user.userId);
     const hasAny = permissions.some((p) => userPerms.includes(p));
 
     if (!hasAny) {
@@ -94,6 +94,23 @@ function authorizeAny(...permissions) {
     }
 
     next();
+  };
+}
+
+/**
+ * Allow if the user holds ANY of `permissions` — or holds `selfPermission` and the
+ * route's :id is their own user id (a doctor managing their own record).
+ */
+function authorizeAnyOrSelf(permissions, selfPermission, idParam = 'id') {
+  for (const perm of [...permissions, selfPermission]) {
+    if (!ALL_PERMISSION_KEYS.has(perm)) throw new Error(`authorizeAnyOrSelf(): unknown permission key "${perm}".`);
+  }
+  return async (req, _res, next) => {
+    if (!req.user || !req.user.role) return next(ApiError.unauthorized());
+    const userPerms = await _resolvePerms(req.user.role, req.tenantSlug, req.user.userId);
+    if (permissions.some((p) => userPerms.includes(p))) return next();
+    if (userPerms.includes(selfPermission) && String(req.params[idParam]) === String(req.user.userId)) return next();
+    return next(ApiError.forbidden(`Requires at least one of: ${permissions.join(', ')}, or ${selfPermission} on your own record`));
   };
 }
 
@@ -110,4 +127,4 @@ function requireRole(...roles) {
   };
 }
 
-module.exports = { authorize, authorizeAny, requireRole };
+module.exports = { authorize, authorizeAny, authorizeAnyOrSelf, requireRole };

@@ -414,7 +414,7 @@ export default function PatientLogin() {
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
                         <label className="block text-sm font-medium text-neutral-900/70">Password</label>
-                        <Link to="#" className="text-xs text-emerald-600 hover:text-emerald-700 font-medium">
+                        <Link to={`/patient/forgot-password?email=${encodeURIComponent(email.trim())}${selectedClinic?.clinicCode ? `&clinicCode=${encodeURIComponent(selectedClinic.clinicCode)}` : ''}`} className="text-xs text-emerald-600 hover:text-emerald-700 font-medium">
                           Forgot password?
                         </Link>
                       </div>

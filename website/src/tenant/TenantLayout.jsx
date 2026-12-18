@@ -267,7 +267,7 @@ function getRoleLabel(role) {
 }
 
 export default function TenantLayout() {
-  const { user, logout, hasPermission, updateClinic } = useTenantAuth();
+  const { user, clinic, logout, hasPermission, updateClinic } = useTenantAuth();
 
   const navigate = useNavigate();
   const location = useLocation();
@@ -275,10 +275,15 @@ export default function TenantLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [clinicData, setClinicData] = useState(null);
+  const canReadClinic = hasPermission('clinic:read');
+  const shownClinic = clinicData || clinic; // fresh settings if readable, else login-time cache
   const [logoError, setLogoError] = useState(false);
   const profileRef = useRef(null);
 
   useEffect(() => {
+    // GET /clinic needs clinic:read; roles without it (e.g. support_staff) would 403
+    // on every page, so they keep the name/logo cached from login in the auth context.
+    if (!canReadClinic) return;
     getClinicSettings()
       .then((res) => {
         const data = res.data || res;
@@ -299,7 +304,7 @@ export default function TenantLayout() {
         }
       })
       .catch(() => {});
-  }, [updateClinic]);
+  }, [updateClinic, canReadClinic]);
 
   // Initialize WebSocket for real-time notifications
   useEffect(() => {
@@ -328,11 +333,11 @@ export default function TenantLayout() {
       item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
     );
     const pageLabel = match?.label || 'Dashboard';
-    const clinicName = clinicData?.name;
+    const clinicName = shownClinic?.name;
     document.title = clinicName
       ? `${pageLabel} — ${clinicName} | BestoClinic`
       : `${pageLabel} | BestoClinic`;
-  }, [location.pathname, clinicData]);
+  }, [location.pathname, shownClinic]);
 
   // Ensure dark class is never on the root
   useEffect(() => {
@@ -418,20 +423,20 @@ export default function TenantLayout() {
       <div className="flex flex-col h-full overflow-hidden">
         {/* Logo zone */}
         <div className={`flex items-center gap-3 shrink-0 border-b border-neutral-200 transition-all duration-300 ${isExpanded ? 'px-5 py-5' : 'px-0 py-5 justify-center'}`}>
-          {clinicData?.logo && !logoError ? (
+          {shownClinic?.logo && !logoError ? (
             <img
-              src={resolveAssetUrl(clinicData.logo)}
-              alt={clinicData.name || 'Clinic'}
+              src={resolveAssetUrl(shownClinic.logo)}
+              alt={shownClinic.name || 'Clinic'}
               className="w-9 h-9 rounded-lg object-contain shrink-0"
               onError={() => setLogoError(true)}
             />
           ) : (
             <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 flex items-center justify-center text-white font-bold text-sm shrink-0">
-              {(clinicData?.name || 'C')[0]}
+              {(shownClinic?.name || 'C')[0]}
             </div>
           )}
           <div className={`min-w-0 transition-opacity duration-200 ${isExpanded ? 'opacity-100' : 'opacity-0 w-0 overflow-hidden'}`}>
-            <p className="text-sm font-bold text-neutral-900 font-display truncate whitespace-nowrap">{clinicData?.name || 'Clinic'}</p>
+            <p className="text-sm font-bold text-neutral-900 font-display truncate whitespace-nowrap">{shownClinic?.name || 'Clinic'}</p>
             <p className="text-[10px] text-neutral-500 truncate whitespace-nowrap">{
               { receptionist: 'Reception', doctor: 'Doctor', support_staff: 'Support', billing_officer: 'Billing', accountant: 'Accounting', hr_payroll_manager: 'Human Resources', it_support: 'IT Support' }[user?.role] || 'Clinic Admin'
             }</p>
@@ -593,15 +598,17 @@ export default function TenantLayout() {
               {/* Dropdown — §7.5: 12px radius, shadow-lg, 6px padding, z-100 */}
               {profileOpen && (
                 <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-[var(--shadow-lg)] border border-neutral-200 p-1.5 z-[100]">
-                  <button
-                    onClick={() => {
-                      setProfileOpen(false);
-                      navigate('/clinic/settings');
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 rounded-lg transition"
-                  >
-                    <Settings className="h-4 w-4 text-neutral-500" /> Settings
-                  </button>
+                  {hasPermission('clinic:update') && (
+                    <button
+                      onClick={() => {
+                        setProfileOpen(false);
+                        navigate('/clinic/settings');
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-100 rounded-lg transition"
+                    >
+                      <Settings className="h-4 w-4 text-neutral-500" /> Settings
+                    </button>
+                  )}
                   <button
                     onClick={handleLogout}
                     className="w-full flex items-center gap-2.5 px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition"

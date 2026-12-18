@@ -21,6 +21,7 @@ const { getRedis } = require('../../config/redis');
 const logger = require('../../utils/logger');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { APPOINTMENT_STATUS, INVOICE_STATUS, PAYMENT_STATUS } = require('../../config/constants');
+const { formatClinicDateTime } = require('../../utils/messageFormat');
 
 /** Minutes after appointment end time before marking confirmed as no-show */
 const GRACE_PERIOD_MINUTES = 30;
@@ -103,7 +104,7 @@ async function _processNoShow(conn, appointment, tenantSlug) {
     const patient = await Patient.findById(appointment.patient).select('user name').lean();
     const doctor = await User.findById(appointment.doctor).select('name').lean();
     const patientName = patient?.name || 'A patient';
-    const dateStr = new Date(appointment.scheduledAt).toLocaleDateString();
+    const dateStr = formatClinicDateTime(appointment.scheduledAt);
     const meta = { appointmentId: id, status: APPOINTMENT_STATUS.NO_SHOW };
 
     // Notify doctor

@@ -54,7 +54,13 @@ const testNotificationSchema = Joi.object({
   body: Joi.string().trim().max(500),
 });
 
+const platformResetPasswordSchema = Joi.object({
+  token: Joi.string().hex().length(64).required(),
+  newPassword: Joi.string().min(8).max(128).required(),
+});
+
 module.exports = {
+  platformResetPasswordSchema,
   registerSchema,
   loginSchema,
   refreshSchema,

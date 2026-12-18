@@ -589,25 +589,54 @@ router.post('/login', loginLimiter, async (req, res, next) => {
 
 /**
  * POST /api/v1/public/forgot-password
- * Initiate password reset using clinicId (not slug). Resolves clinicId → slug internally.
- * Body: { clinicId, email }
+ * Body: { email, clinicId? | clinicCode? }
+ * With a clinic: resets that clinic's account. Without: every clinic the email belongs to
+ * (UserDirectory). ALWAYS answers with the same generic 200 - no account enumeration.
+ * The reset token is emailed (password-reset job) and never returned.
  */
-router.post('/forgot-password', loginLimiter, async (req, res, next) => {
+const passwordResetService = require('../auth/passwordReset.service');
+const { resetRequestLimiters, resetSubmitLimiter } = require('../auth/passwordReset.limiters');
+const Joi = require('joi');
+const { validate: validateBody } = require('../../middleware/validate');
+
+const publicForgotSchema = Joi.object({
+  email: Joi.string().email().lowercase().trim().required(),
+  clinicId: Joi.string().hex().length(24),
+  clinicCode: Joi.string().trim().max(32),
+});
+const publicResetSchema = Joi.object({
+  token: Joi.string().hex().length(64).required(),
+  newPassword: Joi.string().min(8).max(128).required(), // same policy as registration
+  clinicId: Joi.string().hex().length(24),
+  clinicCode: Joi.string().trim().max(32),
+}).or('clinicId', 'clinicCode');
+
+router.post('/forgot-password', ...resetRequestLimiters, validateBody(publicForgotSchema), async (req, res, next) => {
   try {
-    const { clinicId, email } = req.body;
-    if (!clinicId || !email) {
-      throw ApiError.badRequest('clinicId and email are required');
+    const { clinicId, clinicCode, email } = req.body;
+    let clinic;
+    if (clinicId || clinicCode) {
+      clinic = await passwordResetService.resolveClinic({ clinicId, clinicCode });
+      if (!clinic) return res.json(ApiResponse.success(passwordResetService.GENERIC_MESSAGE)); // same response
     }
+    await passwordResetService.requestTenantReset(email, clinic);
+    res.json(ApiResponse.success(passwordResetService.GENERIC_MESSAGE));
+  } catch (err) {
+    next(err);
+  }
+});
 
-    const clinic = await Clinic.findOne({ _id: clinicId, deletedAt: null })
-      .select('slug')
-      .lean();
-    if (!clinic) throw ApiError.notFound('Clinic not found');
-
-    await authService.forgotPassword(email, clinic.slug);
-
-    // Always respond success (don't reveal whether email exists)
-    res.json(ApiResponse.success('If an account exists, a reset link has been sent'));
+/**
+ * POST /api/v1/public/reset-password
+ * Body: { token, newPassword, clinicId | clinicCode }
+ */
+router.post('/reset-password', resetSubmitLimiter, validateBody(publicResetSchema), async (req, res, next) => {
+  try {
+    const { token, newPassword, clinicId, clinicCode } = req.body;
+    const clinic = await passwordResetService.resolveClinic({ clinicId, clinicCode });
+    if (!clinic) throw ApiError.badRequest('This reset link is invalid or has expired. Please request a new one.');
+    await passwordResetService.resetTenantPassword({ token, newPassword, clinic });
+    res.json(ApiResponse.success('Password reset successful - please sign in'));
   } catch (err) {
     next(err);
   }

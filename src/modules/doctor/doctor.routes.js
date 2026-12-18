@@ -6,9 +6,9 @@ const {validate} = require('../../middleware/validate');
 const asyncHandler = require('../../utils/asyncHandler');
 const { authenticate } = require('../../middleware/authenticate');
 const {tenantResolver} = require('../../middleware/tenantResolver');
-const { authorize, authorizeAny } = require('../../middleware/authorize');
+const { authorize, authorizeAny, authorizeAnyOrSelf } = require('../../middleware/authorize');
 const { PERMISSIONS } = require('../../config/permissions');
-const { createDoctorSchema, updateDoctorSchema, doctorIdParamSchema, bulkCreateDoctorSchema } = require('./doctor.validator');
+const { createDoctorSchema, updateDoctorSchema, doctorIdParamSchema, bulkCreateDoctorSchema, setDoctorPermissionsSchema } = require('./doctor.validator');
 const scheduleCtrl = require('../schedule/schedule.controller');
 const { scheduleSchema, leaveSchema, leaveIdParamSchema, overrideSchema, overrideIdParamSchema } = require('../schedule/schedule.validator');
 const conflictCtrl = require('../conflictResolution/conflictResolution.controller');
@@ -94,6 +94,14 @@ router.put(
 );
 
 router.put(
+  '/:id/permissions',
+  validate(doctorIdParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.USER_UPDATE),
+  validate(setDoctorPermissionsSchema),
+  asyncHandler(ctrl.setPermissions),
+);
+
+router.put(
   '/:id/feature',
   validate(doctorIdParamSchema, { source: 'params' }),
   authorize(PERMISSIONS.USER_UPDATE),
@@ -111,14 +119,14 @@ router.delete(
 router.get(
   '/:id/schedule',
   validate(doctorIdParamSchema, { source: 'params' }),
-  authorizeAny(PERMISSIONS.USER_READ),
+  authorizeAnyOrSelf([PERMISSIONS.USER_READ], PERMISSIONS.SCHEDULE_MANAGE),
   asyncHandler(scheduleCtrl.getSchedule),
 );
 
 router.put(
   '/:id/schedule',
   validate(doctorIdParamSchema, { source: 'params' }),
-  authorize(PERMISSIONS.USER_UPDATE),
+  authorizeAnyOrSelf([PERMISSIONS.USER_UPDATE], PERMISSIONS.SCHEDULE_MANAGE),
   validate(scheduleSchema),
   asyncHandler(scheduleCtrl.updateSchedule),
 );

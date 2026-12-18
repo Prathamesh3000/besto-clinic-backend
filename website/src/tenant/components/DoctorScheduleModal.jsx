@@ -44,7 +44,9 @@ const inputCls = 'w-full px-2 py-1.5 text-sm rounded-lg border border-neutral-90
 const btnPrimary = 'inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-600 text-white font-medium text-sm hover:bg-primary-700 transition disabled:opacity-50';
 const btnSecondary = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-neutral-900/10 text-sm text-neutral-900/60 hover:bg-neutral-100 transition';
 
-export default function DoctorScheduleModal({ open, onClose, doctor }) {
+// selfMode: a doctor editing their OWN weekly hours (permission schedule:manage) — only the
+// Weekly Schedule tab is offered; leaves/overrides live on their My Schedule page.
+export default function DoctorScheduleModal({ open, onClose, doctor, selfMode = false }) {
   const [branches, setBranches] = useState([]);
   const [selectedBranch, setSelectedBranch] = useState('');
   const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
@@ -180,13 +182,13 @@ export default function DoctorScheduleModal({ open, onClose, doctor }) {
   useEffect(() => {
     if (open) {
       fetchBranches();
-      fetchLeaves();
+      if (!selfMode) fetchLeaves();
     }
-  }, [open, fetchBranches, fetchLeaves]);
+  }, [open, selfMode, fetchBranches, fetchLeaves]);
 
   useEffect(() => {
-    if (open && selectedBranch) fetchOverrides();
-  }, [open, selectedBranch, fetchOverrides]);
+    if (open && selectedBranch && !selfMode) fetchOverrides();
+  }, [open, selfMode, selectedBranch, fetchOverrides]);
 
   useEffect(() => {
     if (open && selectedBranch) fetchSchedule();
@@ -400,8 +402,10 @@ export default function DoctorScheduleModal({ open, onClose, doctor }) {
         <div className="flex gap-2 border-b border-neutral-900/10 pb-2">
           {[
             { key: 'schedule', icon: Clock, label: 'Weekly Schedule' },
-            { key: 'leaves', icon: Calendar, label: `Leaves (${leaves.length})` },
-            { key: 'overrides', icon: CalendarCog, label: `Overrides (${overrides.length})` },
+            ...(selfMode ? [] : [
+              { key: 'leaves', icon: Calendar, label: `Leaves (${leaves.length})` },
+              { key: 'overrides', icon: CalendarCog, label: `Overrides (${overrides.length})` },
+            ]),
           ].map(({ key, icon: Icon, label }) => (
             <button
               key={key}

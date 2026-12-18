@@ -35,9 +35,53 @@ const GENDER_OPTIONS = ['male', 'female', 'other'];
 const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 const EMPTY_FORM = {
-  name: '', email: '', phone: '', gender: 'male',
+  name: '', email: '', phone: '', gender: '',
   dateOfBirth: '', bloodGroup: '', address: { street: '', city: '', state: '', zipCode: '' },
 };
+
+// Mirrors createPatientSchema (src/modules/patient/patient.validator.js):
+// name trimmed 2-100, phone trimmed 10-15 chars, email valid, dateOfBirth ISO date.
+// Order = on-screen order, so focus lands on the first invalid field.
+const FIELD_ORDER = ['name', 'email', 'phone', 'gender', 'dateOfBirth'];
+
+function localDateStr(d = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function validatePatientForm(f) {
+  const errs = {};
+  const name = (f.name || '').trim();
+  if (!name) errs.name = 'Name is required';
+  else if (name.length < 2) errs.name = 'Name must be at least 2 characters';
+  else if (name.length > 100) errs.name = 'Name must be at most 100 characters';
+
+  const email = (f.email || '').trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) errs.email = 'Enter a valid email address';
+
+  const phone = (f.phone || '').trim();
+  const digits = phone.replace(/\D/g, '');
+  if (!phone) errs.phone = 'Phone is required';
+  else if (!/^\+?[\d\s-]+$/.test(phone)) errs.phone = 'Phone can only contain digits, spaces, dashes and a leading +';
+  else if (phone.length < 10 || phone.length > 15 || digits.length < 7 || digits.length > 15) {
+    errs.phone = 'Enter a valid phone number (10-15 characters, e.g. 9876543210 or +91 98765 43210)';
+  }
+
+  if (!f.gender) errs.gender = 'Gender is required';
+  else if (![...GENDER_OPTIONS, 'prefer_not_to_say'].includes(f.gender)) errs.gender = 'Select a valid gender';
+
+  if (f.dateOfBirth) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(f.dateOfBirth) || Number.isNaN(Date.parse(f.dateOfBirth))) errs.dateOfBirth = 'Enter a valid date';
+    else if (f.dateOfBirth > localDateStr()) errs.dateOfBirth = 'Date of birth cannot be in the future';
+    else if (f.dateOfBirth < '1900-01-01') errs.dateOfBirth = 'Date of birth cannot be before 1900';
+  }
+  return errs;
+}
+
+const fieldErrCls = 'border-red-400 focus:border-red-400 focus:ring-red-100';
+function FieldError({ id, message }) {
+  return message ? <p id={`${id}-err`} role="alert" className="text-xs text-red-600 mt-1">{message}</p> : null;
+}
 
 const GENDER_FILTERS = [
   { key: 'all', label: 'All' },
@@ -112,6 +156,7 @@ export default function PatientManagement() {
   // ─── List state ───────────────────────────────
   const [patients, setPatients] = useState([]);
   const [total, setTotal] = useState(0);
+  const [stats, setStats] = useState(null);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(15);
   const [search, setSearch] = useState(highlightSearch || '');
@@ -129,6 +174,7 @@ export default function PatientManagement() {
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState({});
 
   // ─── Delete state ─────────────────────────────
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -171,6 +217,7 @@ export default function PatientManagement() {
         const list = Array.isArray(d) ? d : d.patients || d.items || [];
         setPatients(list);
         setTotal(res.meta?.total || d.pagination?.total || d.total || list.length);
+        if (res.meta?.stats) setStats(res.meta.stats);
       })
       .catch((err) => setError(err.message || 'Failed to load patients'))
       .finally(() => setLoading(false));
@@ -182,16 +229,13 @@ export default function PatientManagement() {
   useEffect(() => { setPage(1); }, [genderFilter, limit]);
 
   // ─── Stat computations ────────────────────────
-  const maleCount = patients.filter((p) => p.gender === 'male').length;
-  const femaleCount = patients.filter((p) => p.gender === 'female').length;
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-  const recentCount = patients.filter((p) => p.createdAt && new Date(p.createdAt) >= monthStart).length;
+  // Clinic-wide numbers from the server; search, filters and paging don't change them
+  const fmtStat = (n) => (n === undefined ? '--' : n.toLocaleString('en-IN'));
   const statValues = {
-    total: total.toLocaleString('en-IN'),
-    male: maleCount.toLocaleString('en-IN'),
-    female: femaleCount.toLocaleString('en-IN'),
-    recent: recentCount.toLocaleString('en-IN'),
+    total: fmtStat(stats?.total),
+    male: fmtStat(stats?.male),
+    female: fmtStat(stats?.female),
+    recent: fmtStat(stats?.newThisMonth),
   };
 
   // ─── Handlers ─────────────────────────────────
@@ -206,6 +250,7 @@ export default function PatientManagement() {
     setEditTarget(null);
     setFormData(EMPTY_FORM);
     setFormError('');
+    setFieldErrors({});
     setShowModal(true);
   };
 
@@ -215,7 +260,7 @@ export default function PatientManagement() {
       name: patient.name || '',
       email: patient.email || '',
       phone: patient.phone || '',
-      gender: patient.gender || 'male',
+      gender: patient.gender || '',
       dateOfBirth: patient.dateOfBirth ? patient.dateOfBirth.substring(0, 10) : '',
       bloodGroup: patient.bloodGroup || '',
       address: {
@@ -226,11 +271,31 @@ export default function PatientManagement() {
       },
     });
     setFormError('');
+    setFieldErrors({});
     setShowModal(true);
+  };
+
+  const setField = (field, value) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    setFieldErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev));
+  };
+
+  const focusField = (field) => {
+    const el = document.getElementById(`pf-${field}`);
+    if (el) el.focus();
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const errs = validatePatientForm(formData);
+    const firstBad = FIELD_ORDER.find((k) => errs[k]);
+    if (firstBad) {
+      setFieldErrors(errs);
+      setFormError('');
+      focusField(firstBad);
+      return;
+    }
+    setFieldErrors({});
     setSaving(true);
     setFormError('');
 
@@ -264,7 +329,21 @@ export default function PatientManagement() {
       setFormData(EMPTY_FORM);
       fetchPatients();
     } catch (err) {
-      setFormError(err.message || 'Failed to save patient');
+      // Map server validation errors ({field, message}[]) onto the inputs
+      const serverErrs = {};
+      if (Array.isArray(err.errors)) {
+        for (const e2 of err.errors) {
+          const key = String(e2?.field || '').split('.')[0];
+          if (FIELD_ORDER.includes(key) && !serverErrs[key]) serverErrs[key] = e2.message;
+        }
+      }
+      const firstServer = FIELD_ORDER.find((k) => serverErrs[k]);
+      if (firstServer) {
+        setFieldErrors(serverErrs);
+        focusField(firstServer);
+      } else {
+        setFormError(err.message || 'Failed to save patient');
+      }
     } finally {
       setSaving(false);
     }
@@ -597,70 +676,91 @@ export default function PatientManagement() {
         title={editTarget ? 'Edit Patient' : 'Add Patient'}
         wide
       >
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
           {formError && <ErrorAlert message={formError} />}
 
           {/* Name */}
           <div>
-            <label className={labelCls}>Full Name</label>
+            <label htmlFor="pf-name" className={labelCls}>Full Name</label>
             <input
+              id="pf-name"
               type="text"
               value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              onChange={(e) => setField('name', e.target.value)}
               placeholder="Full name"
-              className={inputCls}
-              required
+              className={`${inputCls} ${fieldErrors.name ? fieldErrCls : ''}`}
+              aria-invalid={!!fieldErrors.name}
+              aria-describedby={fieldErrors.name ? 'pf-name-err' : undefined}
             />
+            <FieldError id="pf-name" message={fieldErrors.name} />
           </div>
 
           {/* Contact */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={labelCls}>Email</label>
+              <label htmlFor="pf-email" className={labelCls}>Email</label>
               <input
+                id="pf-email"
                 type="email"
                 value={formData.email}
-                onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                onChange={(e) => setField('email', e.target.value)}
                 placeholder="patient@email.com"
-                className={inputCls}
+                className={`${inputCls} ${fieldErrors.email ? fieldErrCls : ''}`}
+                aria-invalid={!!fieldErrors.email}
+                aria-describedby={fieldErrors.email ? 'pf-email-err' : undefined}
               />
+              <FieldError id="pf-email" message={fieldErrors.email} />
             </div>
             <div>
-              <label className={labelCls}>Phone</label>
+              <label htmlFor="pf-phone" className={labelCls}>Phone</label>
               <input
+                id="pf-phone"
                 type="tel"
                 value={formData.phone}
-                onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                onChange={(e) => setField('phone', e.target.value)}
                 placeholder="+91 98765 43210"
-                className={inputCls}
-                required
+                className={`${inputCls} ${fieldErrors.phone ? fieldErrCls : ''}`}
+                aria-invalid={!!fieldErrors.phone}
+                aria-describedby={fieldErrors.phone ? 'pf-phone-err' : undefined}
               />
+              <FieldError id="pf-phone" message={fieldErrors.phone} />
             </div>
           </div>
 
           {/* Demographics */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-              <label className={labelCls}>Gender</label>
+              <label htmlFor="pf-gender" className={labelCls}>Gender</label>
               <select
+                id="pf-gender"
                 value={formData.gender}
-                onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                className={selectCls + ' w-full'}
-                required
+                onChange={(e) => setField('gender', e.target.value)}
+                className={`${selectCls} w-full ${fieldErrors.gender ? fieldErrCls : ''}`}
+                aria-invalid={!!fieldErrors.gender}
+                aria-describedby={fieldErrors.gender ? 'pf-gender-err' : undefined}
               >
+                <option value="">Select</option>
+                {formData.gender === 'prefer_not_to_say' && <option value="prefer_not_to_say">Prefer not to say</option>}
                 {GENDER_OPTIONS.map((g) => (
                   <option key={g} value={g}>{g.charAt(0).toUpperCase() + g.slice(1)}</option>
                 ))}
               </select>
+              <FieldError id="pf-gender" message={fieldErrors.gender} />
             </div>
             <div>
-              <label className={labelCls}>Date of Birth</label>
+              <label htmlFor="pf-dateOfBirth" className={labelCls}>Date of Birth</label>
               <input
+                id="pf-dateOfBirth"
                 type="date"
                 value={formData.dateOfBirth}
-                onChange={(e) => setFormData({ ...formData, dateOfBirth: e.target.value })}
-                className={inputCls}
+                min="1900-01-01"
+                max={localDateStr()}
+                onChange={(e) => setField('dateOfBirth', e.target.value)}
+                className={`${inputCls} ${fieldErrors.dateOfBirth ? fieldErrCls : ''}`}
+                aria-invalid={!!fieldErrors.dateOfBirth}
+                aria-describedby={fieldErrors.dateOfBirth ? 'pf-dateOfBirth-err' : undefined}
               />
+              <FieldError id="pf-dateOfBirth" message={fieldErrors.dateOfBirth} />
             </div>
             <div>
               <label className={labelCls}>Blood Group</label>

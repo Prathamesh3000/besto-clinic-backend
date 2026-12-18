@@ -34,6 +34,8 @@ const userSchema = new mongoose.Schema(
       minlength: 8,
       select: false,
     },
+    // Permissions granted to this one user on top of their role's (set by a clinic admin).
+    extraPermissions: { type: [String], default: [] },
     role: {
       type: String,
       enum: Object.values(ROLES),

@@ -2,6 +2,7 @@
 
 const appointmentService = require('./appointment.service');
 const ApiResponse = require('../../utils/ApiResponse');
+const ApiError = require('../../utils/ApiError');
 
 exports.list = async (req, res) => {
   const { items, total, page, limit } = await appointmentService.listAppointments(req.query, req.user, req.tenantSlug);
@@ -14,6 +15,10 @@ exports.getById = async (req, res) => {
 };
 
 exports.create = async (req, res) => {
+  // A doctor may only book into their own diary.
+  if (req.user.role === 'doctor' && String(req.body.doctor) !== String(req.user.userId)) {
+    throw ApiError.forbidden('Doctors can only book appointments for themselves');
+  }
   const appointment = await appointmentService.createAppointment(req.body, req.user, req.tenantSlug);
   res.status(201).json(ApiResponse.created('Appointment created', appointment));
 };

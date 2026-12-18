@@ -1,14 +1,13 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import {
   Upload, Stethoscope, UserCog, Users, Package, Download, ChevronDown, ChevronUp,
-  CheckCircle2, XCircle, FileSpreadsheet, Info, AlertCircle,
+  CheckCircle2, Info, AlertCircle,
 } from 'lucide-react';
 import { bulkImportDoctors, bulkImportStaff, bulkImportPatients, bulkImportInventory, listRoles } from '../api';
 import BulkUploadModal from '../components/BulkUploadModal';
 
 /* ─── Design tokens (consistent with other pages) ─── */
 const cardCls = 'bg-white rounded-2xl border border-neutral-200 shadow-[var(--shadow-sm)]';
-const cardHover = 'hover:shadow-[var(--shadow-md)] hover:-translate-y-0.5 transition-all duration-200';
 const btnPrimary = 'px-5 py-2.5 text-sm font-semibold text-white rounded-lg bg-primary-600 hover:bg-primary-700 shadow-[var(--shadow-sm)] transition-all disabled:opacity-50';
 const btnGhost = 'px-4 py-2.5 text-sm font-medium text-neutral-600 bg-neutral-100 rounded-lg hover:bg-neutral-200 transition';
 
@@ -18,7 +17,7 @@ const BASE_ENTITIES = [
     key: 'doctors',
     label: 'Doctors',
     icon: Stethoscope,
-    color: { bg: 'bg-blue-50', text: 'text-blue-600', border: 'border-blue-100', ring: 'ring-blue-100' },
+    color: 'text-blue-600',
     description: 'Import doctor profiles with credentials, specialization, and branch assignment.',
     importFn: bulkImportDoctors,
     columns: [
@@ -36,7 +35,7 @@ const BASE_ENTITIES = [
     key: 'staff',
     label: 'Staff',
     icon: UserCog,
-    color: { bg: 'bg-purple-50', text: 'text-purple-600', border: 'border-purple-100', ring: 'ring-purple-100' },
+    color: 'text-purple-600',
     description: 'Import non-doctor staff members with roles and branch assignment.',
     importFn: bulkImportStaff,
     columns: [
@@ -52,7 +51,7 @@ const BASE_ENTITIES = [
     key: 'patients',
     label: 'Patients',
     icon: Users,
-    color: { bg: 'bg-emerald-50', text: 'text-emerald-600', border: 'border-emerald-100', ring: 'ring-emerald-100' },
+    color: 'text-emerald-600',
     description: 'Import patient records with demographics and address details.',
     importFn: bulkImportPatients,
     columns: [
@@ -79,7 +78,7 @@ const BASE_ENTITIES = [
     key: 'inventory',
     label: 'Inventory',
     icon: Package,
-    color: { bg: 'bg-amber-50', text: 'text-amber-600', border: 'border-amber-100', ring: 'ring-amber-100' },
+    color: 'text-amber-600',
     description: 'Import inventory items with stock levels, pricing, and supplier details.',
     importFn: bulkImportInventory,
     columns: [
@@ -135,110 +134,101 @@ function downloadTemplate(entity) {
 }
 
 /* ─── Entity Card Component ───────────────────────── */
+/* Each card previews the CSV it expects: the required columns first, the
+   optional ones on demand, always with an example value. */
+function ColumnRows({ columns, muted }) {
+  return columns.map((col) => (
+    <tr key={col.key} className="border-t border-neutral-200/70">
+      <th scope="row" className={`py-1.5 pl-3 pr-2 text-left font-medium align-top ${muted ? 'text-neutral-500' : 'text-neutral-800'}`}>
+        {col.label}
+      </th>
+      <td className="py-1.5 pr-3 text-neutral-500 truncate border-l border-neutral-200/70 pl-3" title={col.example}>
+        {col.example || '—'}
+      </td>
+    </tr>
+  ));
+}
+
+// Shorter tables get blank rows, so the collapsed cards end at the same height
+const REQUIRED_ROWS = Math.max(...BASE_ENTITIES.map((e) => e.columns.filter((c) => c.required).length));
+
 function EntityCard({ entity, onUpload, lastResult }) {
-  const [fieldsExpanded, setFieldsExpanded] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const Icon = entity.icon;
-  const c = entity.color;
+  const required = entity.columns.filter((col) => col.required);
+  const optional = entity.columns.filter((col) => !col.required);
+  const tableId = `${entity.key}-columns`;
 
   return (
-    <div className={`${cardCls} ${cardHover} overflow-hidden`}>
-      {/* Card header */}
-      <div className="p-6 pb-4">
-        <div className="flex items-start justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <div className={`w-12 h-12 rounded-2xl ${c.bg} flex items-center justify-center`}>
-              <Icon className={`h-6 w-6 ${c.text}`} />
-            </div>
-            <div>
-              <h3 className="text-lg font-semibold text-neutral-900 font-display">{entity.label}</h3>
-              <p className="text-xs text-neutral-500 mt-0.5">{entity.description}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Last upload result (session-only) */}
-        {lastResult && (
-          <div className={`flex items-center gap-3 p-3 rounded-xl mb-4 ${
-            lastResult.errorCount === 0 ? 'bg-emerald-50 border border-emerald-100' : 'bg-amber-50 border border-amber-100'
-          }`}>
-            {lastResult.errorCount === 0 ? (
-              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="h-5 w-5 text-amber-600 shrink-0" />
-            )}
-            <div className="text-sm">
-              <span className="font-medium text-neutral-900">{lastResult.successCount}</span>
-              <span className="text-neutral-500"> imported</span>
-              {lastResult.errorCount > 0 && (
-                <>
-                  <span className="text-neutral-400 mx-1.5">&middot;</span>
-                  <span className="font-medium text-red-600">{lastResult.errorCount}</span>
-                  <span className="text-neutral-500"> failed</span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Actions — wrap rather than overflow when the card is narrow */}
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => onUpload(entity)}
-            className={`${btnPrimary} flex items-center gap-2 flex-1 justify-center`}
-          >
-            <Upload className="h-4 w-4" /> Upload CSV
-          </button>
-          <button
-            onClick={() => downloadTemplate(entity)}
-            className={`${btnGhost} flex items-center gap-2`}
-          >
-            <Download className="h-4 w-4" /> Template
-          </button>
-        </div>
+    <article className={`${cardCls} flex flex-col p-5`}>
+      <div className="flex items-center gap-2.5">
+        <Icon className={`h-5 w-5 shrink-0 ${entity.color}`} aria-hidden="true" />
+        <h3 className="text-lg font-semibold text-neutral-900 font-display">{entity.label}</h3>
       </div>
+      {/* Fixed height keeps the buttons level across cards */}
+      <p className="text-[13px] leading-5 text-neutral-500 mt-2 min-h-[3.75rem]">{entity.description}</p>
 
-      {/* Field reference (expandable) */}
-      <div className="border-t border-neutral-100">
-        <button
-          onClick={() => setFieldsExpanded(!fieldsExpanded)}
-          className="w-full flex items-center justify-between px-6 py-3 text-xs font-medium text-neutral-500 hover:bg-neutral-50 transition"
-        >
-          <span className="flex items-center gap-1.5">
-            <FileSpreadsheet className="h-3.5 w-3.5" />
-            {entity.columns.length} fields &middot; {entity.columns.filter((c) => c.required).length} required
-          </span>
-          {fieldsExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+      <div className="flex flex-wrap gap-2 mt-4">
+        <button onClick={() => onUpload(entity)} className={`${btnPrimary} !px-3 flex-1 flex items-center justify-center gap-2 whitespace-nowrap`}>
+          <Upload className="h-4 w-4" aria-hidden="true" /> Upload CSV
         </button>
-        {fieldsExpanded && (
-          <div className="px-6 pb-4">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-neutral-400">
-                  <th className="pb-2 font-semibold">Column</th>
-                  <th className="pb-2 font-semibold">Required</th>
-                  <th className="pb-2 font-semibold">Example</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-neutral-50">
-                {entity.columns.map((col) => (
-                  <tr key={col.key}>
-                    <td className="py-1.5 font-medium text-neutral-700">{col.label}</td>
-                    <td className="py-1.5">
-                      {col.required ? (
-                        <span className="text-red-500 font-semibold">Yes</span>
-                      ) : (
-                        <span className="text-neutral-400">No</span>
-                      )}
-                    </td>
-                    <td className="py-1.5 text-neutral-500 font-mono">{col.example || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <button onClick={() => downloadTemplate(entity)} className={`${btnGhost} !px-3 flex items-center justify-center gap-2 whitespace-nowrap`}>
+          <Download className="h-4 w-4" aria-hidden="true" /> Template
+        </button>
       </div>
-    </div>
+
+      {/* Last upload result (session-only) */}
+      {lastResult && (
+        <div role="status" className={`flex items-center gap-2 mt-3 px-3 py-2 rounded-lg text-sm ${
+          lastResult.errorCount === 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+        }`}>
+          {lastResult.errorCount === 0
+            ? <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            : <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />}
+          <span>
+            {lastResult.successCount} imported
+            {lastResult.errorCount > 0 && `, ${lastResult.errorCount} failed`}
+          </span>
+        </div>
+      )}
+
+      <div className="mt-4 rounded-lg border border-neutral-200 bg-neutral-50 overflow-hidden">
+        <table id={tableId} className="w-full table-fixed text-xs">
+          <thead>
+            <tr className="text-left text-neutral-500">
+              <th scope="col" className="w-[47%] py-2 pl-3 font-semibold">Required column</th>
+              <th scope="col" className="py-2 pl-3 font-semibold border-l border-neutral-200/70">Example</th>
+            </tr>
+          </thead>
+          <tbody className="bg-white">
+            <ColumnRows columns={required} />
+            {!showAll && Array.from({ length: REQUIRED_ROWS - required.length }, (_, i) => (
+              <tr key={i} aria-hidden="true" className="border-t border-neutral-200/70">
+                <td className="py-1.5 pl-3">&nbsp;</td>
+                <td className="border-l border-neutral-200/70" />
+              </tr>
+            ))}
+          </tbody>
+          {showAll && (
+            <tbody className="bg-white">
+              <tr className="border-t border-neutral-200 bg-neutral-50">
+                <th scope="colgroup" colSpan={2} className="py-2 pl-3 text-left font-semibold text-neutral-500">Optional</th>
+              </tr>
+              <ColumnRows columns={optional} muted />
+            </tbody>
+          )}
+        </table>
+        <button
+          onClick={() => setShowAll(!showAll)}
+          aria-expanded={showAll}
+          aria-controls={tableId}
+          className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-primary-600 border-t border-neutral-200 hover:bg-primary-50 transition"
+        >
+          {showAll ? 'Hide optional columns' : `Show ${optional.length} optional columns`}
+          {showAll ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />}
+        </button>
+      </div>
+    </article>
   );
 }
 
@@ -305,7 +295,7 @@ export default function BulkUploads() {
       {/* 4-up only on very wide screens. At xl inside max-w-[1280px] minus the
           260px sidebar each card was ~265px, which squeezed the 48px icon, the
           description and the two-button action row into an unreadable column. */}
-      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-5 animate-[fadeUp_0.4s_ease-out_both]" style={{ animationDelay: '50ms' }}>
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-5 items-start animate-[fadeUp_0.4s_ease-out_both]" style={{ animationDelay: '50ms' }}>
         {entities.map((entity, i) => (
           <EntityCard
             key={entity.key}

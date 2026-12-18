@@ -21,6 +21,8 @@ import {
 } from '../api';
 import { Modal, ConfirmDialog } from '../../platform/components/shared';
 import ConflictResolutionModal from '../components/schedule/ConflictResolutionModal';
+import DoctorScheduleModal from '../components/DoctorScheduleModal';
+import { useTenantAuth } from '../TenantAuthContext';
 import {
   cardCls, btnPrimary, btnSecondary, btnGhost, inputCls, labelCls,
   PageHeader, Badge, EmptyState, SkeletonLoader, StatCard, formatDate,
@@ -84,6 +86,9 @@ function formatFullDate(d) {
 
 // ═══════════════════════════════════════════════════════
 export default function DoctorSchedule() {
+  const { user, hasPermission } = useTenantAuth();
+  const canEditWeekly = hasPermission('schedule:manage');
+  const [weeklyOpen, setWeeklyOpen] = useState(false);
   // ─── Core data ──────────────────────────────────────
   const [schedule, setSchedule] = useState([]);
   const [leaves, setLeaves] = useState([]);
@@ -555,6 +560,11 @@ export default function DoctorSchedule() {
         subtitle="View your availability, manage overrides and time off"
         actions={
           <>
+            {canEditWeekly && (
+              <button onClick={() => setWeeklyOpen(true)} className={`${btnSecondary} flex items-center gap-2`}>
+                <Clock className="h-4 w-4" /> Edit Weekly Schedule
+              </button>
+            )}
             <button onClick={() => setShowLeaveForm(true)} className={`${btnSecondary} flex items-center gap-2`}>
               <Palmtree className="h-4 w-4" /> Request Leave
             </button>
@@ -1107,6 +1117,15 @@ export default function DoctorSchedule() {
       )}
 
       {/* ── Leave Request Modal ────────────────────────── */}
+      {canEditWeekly && (
+        <DoctorScheduleModal
+          open={weeklyOpen}
+          selfMode
+          doctor={{ _id: user?.userId, name: user?.name }}
+          onClose={() => { setWeeklyOpen(false); fetchData(); }}
+        />
+      )}
+
       <Modal open={showLeaveForm} onClose={() => setShowLeaveForm(false)} title="Request Leave">
         <form onSubmit={handleSubmitLeave} className="space-y-4">
           <div>
@@ -1118,11 +1137,11 @@ export default function DoctorSchedule() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className={labelCls}>Start Date</label>
-              <input type="date" value={leaveForm.startDate} onChange={(e) => setLeaveForm((f) => ({ ...f, startDate: e.target.value }))} className={inputCls} required />
+              <input type="date" value={leaveForm.startDate} onChange={(e) => setLeaveForm((f) => ({ ...f, startDate: e.target.value }))} className={inputCls} min={todayStr} required />
             </div>
             <div>
               <label className={labelCls}>End Date</label>
-              <input type="date" value={leaveForm.endDate} onChange={(e) => setLeaveForm((f) => ({ ...f, endDate: e.target.value }))} className={inputCls} min={leaveForm.startDate} required />
+              <input type="date" value={leaveForm.endDate} onChange={(e) => setLeaveForm((f) => ({ ...f, endDate: e.target.value }))} className={inputCls} min={leaveForm.startDate || todayStr} required />
             </div>
           </div>
           <div>

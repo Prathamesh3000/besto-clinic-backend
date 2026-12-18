@@ -1,9 +1,17 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { motion, useInView, useMotionValue, useTransform, animate } from 'framer-motion';
 
 export default function AnimatedCounter({ target, suffix = '', duration = 2, formatAs }) {
   const ref = useRef(null);
-  const inView = useInView(ref, { once: true, margin: '-100px' });
+  const observed = useInView(ref, { once: true });
+  // Already on screen at mount (tall viewport / screenshot): start without waiting
+  // for the observer callback.
+  const [visibleOnMount, setVisibleOnMount] = useState(false);
+  useEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r && r.top < window.innerHeight && r.bottom > 0) setVisibleOnMount(true);
+  }, []);
+  const inView = observed || visibleOnMount;
   const count = useMotionValue(0);
   const display = useTransform(count, (v) => {
     if (formatAs === 'k') return `${Math.round(v)}K`;

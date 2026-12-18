@@ -1,5 +1,7 @@
 'use strict';
 
+const { doctorLabel } = require('../../utils/messageFormat');
+
 const ApiError = require('../../utils/ApiError');
 const { parsePagination } = require('../../utils/pagination');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
@@ -399,7 +401,7 @@ async function joinSession(id, user, tenantSlug) {
   try {
     const peerUserIds = await _resolvePeerUserIds(conn, session, user.userId);
     const callerName = participantRole === 'doctor'
-      ? `Dr. ${session.doctor?.name || user.name || 'Your doctor'}`
+      ? doctorLabel(session.doctor?.name || user.name, 'Your doctor')
       : (session.patient?.name || user.name || 'Patient');
 
     for (const peerId of peerUserIds) {
@@ -436,7 +438,7 @@ async function joinSession(id, user, tenantSlug) {
       notifyAndEmit({
         recipient: patientDoc.user,
         title: 'Your teleconsult is starting',
-        message: `Dr. ${session.doctor?.name || user.name || 'Your doctor'} is ready for your video consultation`,
+        message: `${doctorLabel(session.doctor?.name || user.name, 'Your doctor')} is ready for your video consultation`,
         type: NOTIFICATION_TYPE.VIDEO_CALL,
         metadata: {
           teleconsultReady: true,

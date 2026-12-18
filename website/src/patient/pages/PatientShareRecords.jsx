@@ -8,6 +8,7 @@ import {
   createShareToken, listShareTokens, revokeShareToken,
 } from '../api';
 import { useSafePatientAuth } from '../../hooks/useSafeAuth';
+import { fmtDateIST, fmtDateTimeIST } from '../utils/istTime';
 import { ConfirmDialog } from '../../platform/components/shared';
 
 /* ─── Shared design tokens ────────────────────── */
@@ -20,16 +21,8 @@ function Shimmer({ className = '' }) {
 
 /* ─── Formatters ──────────────────────────────── */
 
-const fmtDate = (d) => {
-  const dt = new Date(d); const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-  return `${dt.getUTCDate()} ${months[dt.getUTCMonth()]} ${dt.getUTCFullYear()}`;
-};
-
-const fmtDateTime = (d) => {
-  const dt = new Date(d); const h = dt.getUTCHours(); const m = dt.getUTCMinutes();
-  const time = `${String(h % 12 || 12).padStart(2,'0')}:${String(m).padStart(2,'0')} ${h >= 12 ? 'PM' : 'AM'}`;
-  return `${fmtDate(d)}, ${time}`;
-};
+const fmtDate = fmtDateIST;
+const fmtDateTime = fmtDateTimeIST;
 
 function timeLeft(expiresAt) {
   const diff = new Date(expiresAt).getTime() - Date.now();

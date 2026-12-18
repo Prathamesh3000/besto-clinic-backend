@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { Fragment, useState, useEffect, useMemo } from 'react';
 import { Clock, Video } from 'lucide-react';
 import { Spinner, EmptyState, ErrorAlert } from '../../../platform/components/shared';
 import { listAppointments } from '../../api';
@@ -9,6 +9,14 @@ import { format } from 'date-fns';
 import { stripDrPrefix } from '../../../utils/doctorName';
 import { displayTime, fakeUtcMinutes, clinicNowMinutes } from '../../../utils/fakeUtcTime';
 import PatientName from '../PatientName';
+
+// Local calendar date (YYYY-MM-DD). toISOString() is UTC and gives yesterday for IST before 05:30.
+function toLocalISODate(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 // ─── Timeline Card ───────────────────────────────────────
 function TimelineCard({ appointment, onClick }) {
@@ -87,7 +95,7 @@ export default function AppointmentTimelineView({ filters, onSelectAppointment, 
       setLoading(true);
       setError(null);
       try {
-        const today = new Date().toISOString().split('T')[0];
+        const today = toLocalISODate(new Date());
         const params = { from: today, to: today, limit: 100, sort: 'scheduledAt' };
         if (filters.doctor) params.doctor = filters.doctor;
         if (filters.branch) params.branch = filters.branch;
@@ -128,13 +136,19 @@ export default function AppointmentTimelineView({ filters, onSelectAppointment, 
     return <EmptyState icon={Clock} title="No appointments today" message="Check back later or create a new appointment" />;
   }
 
-  // Get the time range for the day (fake-UTC — read as clinic wall clock)
-  const dayStart = fakeUtcMinutes(appointments[0].scheduledAt);
-  const dayEnd = fakeUtcMinutes(appointments[appointments.length - 1].scheduledAt) + 60;
+  // The "Now" marker sits between the entries whose times surround the current clinic time:
+  // just before the first appointment that starts after now (or after the last entry).
+  const nowIndex = appointments.findIndex((a) => fakeUtcMinutes(a.scheduledAt) > nowMinutes);
+  const nowBefore = nowIndex === -1 ? appointments.length : nowIndex;
 
-  // Calculate position for the "Now" marker (relative to timeline range)
-  const nowPosition = ((nowMinutes - dayStart) / (dayEnd - dayStart)) * 100;
-  const showNowMarker = nowPosition >= -5 && nowPosition <= 105;
+  const nowMarker = (
+    <div key="now-marker" className="relative flex items-center -ml-20 my-2 pointer-events-none">
+      <span className="text-[10px] font-semibold text-red-500 bg-red-50 px-1.5 py-0.5 rounded mr-2">
+        Now
+      </span>
+      <div className="flex-1 h-px bg-red-400 opacity-60" />
+    </div>
+  );
 
   return (
     <div className="relative">
@@ -151,27 +165,14 @@ export default function AppointmentTimelineView({ filters, onSelectAppointment, 
         {/* Vertical connecting line */}
         <div className="absolute left-0 top-0 bottom-0 w-px bg-neutral-200" />
 
-        {/* Now marker */}
-        {showNowMarker && (
-          <div
-            className="absolute left-0 right-0 z-10 pointer-events-none"
-            style={{ top: `${Math.max(0, Math.min(100, nowPosition))}%` }}
-          >
-            <div className="flex items-center -ml-20">
-              <span className="text-[10px] font-semibold text-red-500 bg-red-50 px-1.5 py-0.5 rounded mr-2">
-                Now
-              </span>
-              <div className="flex-1 h-px bg-red-400 opacity-60" />
-            </div>
-          </div>
-        )}
-
         {/* Appointment entries */}
-        {appointments.map((a) => {
+        {appointments.map((a, idx) => {
           const isActive = a.status === 'in_progress';
 
           return (
-            <div key={a._id} className="relative flex items-start mb-4 last:mb-0">
+            <Fragment key={a._id}>
+              {idx === nowBefore && nowMarker}
+            <div className="relative flex items-start mb-4 last:mb-0">
               {/* Time label */}
               <div className="absolute -left-20 w-16 text-right pr-4">
                 <p className={`text-xs font-medium ${isActive ? 'text-emerald-600' : 'text-neutral-500'}`}>
@@ -189,8 +190,10 @@ export default function AppointmentTimelineView({ filters, onSelectAppointment, 
                 <TimelineCard appointment={a} onClick={onSelectAppointment} />
               </div>
             </div>
+            </Fragment>
           );
         })}
+        {nowBefore === appointments.length && nowMarker}
       </div>
     </div>
   );

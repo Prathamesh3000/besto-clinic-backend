@@ -13,6 +13,7 @@ const {
 } = require('../../config/constants');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
+const { clinicParts, clinicInstant, clinicDayRange } = require('../../utils/clinicTime');
 
 /* ── Helpers ──────────────────────────────────────────────────────── */
 
@@ -512,6 +513,35 @@ async function updateServiceItem(id, data, tenantSlug) {
 
 /* ── Analytics ────────────────────────────────────────────────────── */
 
+/**
+ * Build a createdAt range from `from` / `to` query values.
+ * A date-only value (YYYY-MM-DD, or a Date at exact UTC midnight as produced by
+ * Joi's date coercion) names a clinic calendar day: `from` starts that day and
+ * `to` is inclusive of the whole day. Full timestamps are used as given.
+ */
+function _dateRange(from, to) {
+  const dayParts = (v) => {
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+      const [y, m, d] = v.split('-').map(Number);
+      return { y, m: m - 1, d };
+    }
+    if (v instanceof Date && !Number.isNaN(v.getTime()) && v.getTime() % 86400000 === 0) {
+      return { y: v.getUTCFullYear(), m: v.getUTCMonth(), d: v.getUTCDate() };
+    }
+    return null;
+  };
+  const range = {};
+  if (from) {
+    const p = dayParts(from);
+    range.$gte = p ? clinicInstant(p.y, p.m, p.d) : new Date(from);
+  }
+  if (to) {
+    const p = dayParts(to);
+    range.$lte = p ? clinicInstant(p.y, p.m, p.d, 23, 59, 59, 999) : new Date(to);
+  }
+  return range;
+}
+
 async function getRevenueAnalytics(query, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Invoice = conn.model('Invoice');
@@ -522,9 +552,7 @@ async function getRevenueAnalytics(query, tenantSlug) {
   };
 
   if (query.from || query.to) {
-    matchStage.createdAt = {};
-    if (query.from) matchStage.createdAt.$gte = new Date(query.from);
-    if (query.to) matchStage.createdAt.$lte = new Date(query.to);
+    matchStage.createdAt = _dateRange(query.from, query.to);
   }
   if (query.branch) matchStage.branch = query.branch;
 
@@ -597,18 +625,10 @@ async function getRevenueAnalytics(query, tenantSlug) {
 
   // --- Revenue breakdown by time period (from completed payments) ---
   const Payment = conn.model('Payment');
-  const now = new Date();
-
-  const todayStart = new Date(now);
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date(now);
-  todayEnd.setHours(23, 59, 59, 999);
-
-  const weekStart = new Date(now);
-  weekStart.setDate(weekStart.getDate() - weekStart.getDay());
-  weekStart.setHours(0, 0, 0, 0);
-
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  const { start: todayStart, end: todayEnd } = clinicDayRange();
+  const cp = clinicParts();
+  const weekStart = clinicInstant(cp.year, cp.month, cp.day - cp.weekday);
+  const monthStart = clinicInstant(cp.year, cp.month, 1);
 
   const paymentBase = { status: PAYMENT_STATUS.COMPLETED, deletedAt: null };
 
@@ -648,9 +668,7 @@ async function getDoctorRevenueShare(query, tenantSlug) {
   };
 
   if (query.from || query.to) {
-    matchStage.createdAt = {};
-    if (query.from) matchStage.createdAt.$gte = new Date(query.from);
-    if (query.to) matchStage.createdAt.$lte = new Date(query.to);
+    matchStage.createdAt = _dateRange(query.from, query.to);
   }
   if (query.branch) matchStage.branch = query.branch;
 

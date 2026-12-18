@@ -1,5 +1,7 @@
 'use strict';
 
+const { doctorLabel } = require('../../utils/messageFormat');
+
 const ApiError = require('../../utils/ApiError');
 const { parsePagination } = require('../../utils/pagination');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
@@ -255,7 +257,7 @@ async function acceptSession(id, tenantSlug, doctorUserId) {
       fcmService.sendIncomingCallAlert(String(patient.user), tenantSlug, {
         sessionId: String(videoSession._id),
         roomId,
-        callerName: doctor?.name ? `Dr. ${doctor.name}` : 'Your doctor',
+        callerName: doctor?.name ? doctorLabel(doctor.name) : 'Your doctor',
         callerRole: 'doctor',
         type: 'emergency',
         reason: session.reason || '',
@@ -266,7 +268,7 @@ async function acceptSession(id, tenantSlug, doctorUserId) {
       recipient: String(patient.user),
       title: 'Doctor is ready',
       message: doctor?.name
-        ? `Dr. ${doctor.name} has accepted your emergency request.`
+        ? `${doctorLabel(doctor.name)} has accepted your emergency request.`
         : 'A doctor has accepted your emergency request.',
       type: NOTIFICATION_TYPE.EMERGENCY,
       metadata: {

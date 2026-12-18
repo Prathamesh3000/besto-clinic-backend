@@ -66,6 +66,41 @@ async function getRolePermissions(role, tenantSlug) {
   return entry.roles[role] || ROLE_PERMISSIONS[role] || [];
 }
 
+// Per-user extra permissions (granted by a clinic admin on top of the role).
+const _userExtraCache = new Map(); // `${slug}:${userId}` -> { at, perms }
+const USER_EXTRA_TTL = 60 * 1000;
+
+async function getUserExtraPermissions(userId, tenantSlug) {
+  const slug = slugOf(tenantSlug);
+  if (!slug || !userId) return [];
+  const key = `${slug}:${userId}`;
+  const hit = _userExtraCache.get(key);
+  if (hit && Date.now() - hit.at < USER_EXTRA_TTL) return hit.perms;
+  try {
+    const { getTenantConnection } = require('../../db/tenantConnectionManager');
+    const conn = await getTenantConnection(slug);
+    const u = await conn.model('User').findById(userId).select('extraPermissions').lean();
+    const perms = Array.isArray(u?.extraPermissions) ? u.extraPermissions : [];
+    _userExtraCache.set(key, { at: Date.now(), perms });
+    return perms;
+  } catch {
+    return [];
+  }
+}
+
+/** Role permissions plus this user's extras. */
+async function getEffectivePermissions(role, userId, tenantSlug) {
+  const base = await getRolePermissions(role, tenantSlug);
+  const extra = await getUserExtraPermissions(userId, tenantSlug);
+  return extra.length ? [...new Set([...base, ...extra])] : base;
+}
+
+function clearUserPermissionCache(tenantSlug, userId) {
+  const slug = slugOf(tenantSlug);
+  if (userId) _userExtraCache.delete(`${slug}:${userId}`);
+  else for (const k of _userExtraCache.keys()) if (k.startsWith(`${slug}:`)) _userExtraCache.delete(k);
+}
+
 /**
  * Clear the permission cache for a tenant (call after role updates).
  */
@@ -199,5 +234,8 @@ module.exports = {
   getActiveRoleSlugs,
   getActiveRolesMap,
   getRolePermissions,
+  getUserExtraPermissions,
+  getEffectivePermissions,
+  clearUserPermissionCache,
   clearPermissionCache,
 };

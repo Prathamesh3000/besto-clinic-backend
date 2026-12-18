@@ -87,7 +87,9 @@ exports.deleteOwnLeave = async (req, res) => {
 // ── Leave approval ───────────────────────────────────────────────
 
 exports.approveLeave = async (req, res) => {
-  const result = await service.approveLeave(req.params.id, req.params.leaveId, req.tenantSlug);
+  const result = await service.approveLeave(req.params.id, req.params.leaveId, req.tenantSlug, {
+    force: req.body?.force === true || req.body?.force === 'true' || req.query?.force === 'true',
+  });
   const { leave, conflicts = [] } = result;
   res.json(ApiResponse.success('Leave approved', { leave, conflicts, conflictCount: conflicts.length }));
   try { emitToTenant(req.tenantSlug, 'availability:invalidated', { doctorId: req.params.id, reason: 'leave_approved' }); } catch (_) {}

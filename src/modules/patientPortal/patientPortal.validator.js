@@ -4,6 +4,17 @@ const Joi = require('joi');
 
 const objectId = Joi.string().hex().length(24);
 
+// Digits with optional leading +, spaces/dashes/parens allowed; 7-15 digits overall.
+const phoneString = Joi.string().trim().max(20)
+  .pattern(/^\+?[\d\s\-()]+$/)
+  .custom((value, helpers) => {
+    const digits = value.replace(/\D/g, '');
+    return digits.length >= 7 && digits.length <= 15 ? value : helpers.error('string.pattern.base');
+  })
+  .messages({
+    'string.pattern.base': 'Enter a valid phone number (7-15 digits, optional leading +)',
+  });
+
 const patientIdParamSchema = Joi.object({
   patientId: objectId.required(),
 });
@@ -118,7 +129,7 @@ const accessLogQuerySchema = Joi.object({
 
 const updateProfileSchema = Joi.object({
   name: Joi.string().trim().min(1).max(100),
-  phone: Joi.string().trim().max(20),
+  phone: phoneString,
   dateOfBirth: Joi.string().trim().allow(''),
   gender: Joi.string().valid('male', 'female', 'other', 'prefer_not_to_say').allow(''),
   bloodGroup: Joi.string().trim().max(10).allow(''),
@@ -131,7 +142,7 @@ const updateProfileSchema = Joi.object({
   }),
   emergencyContact: Joi.object({
     name: Joi.string().trim().max(100).allow(''),
-    phone: Joi.string().trim().max(20).allow(''),
+    phone: phoneString.allow(''),
     relationship: Joi.string().trim().max(50).allow(''),
   }),
 }).min(1);

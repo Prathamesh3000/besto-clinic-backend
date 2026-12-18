@@ -62,17 +62,16 @@ export const formatDate = (d) => {
 export const formatFullDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
-export const todayISO = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d.toISOString();
+// Appointment times are stored as "fake UTC" (clinic wall time with a Z suffix), so the
+// window must be built from the LOCAL date string - never via toISOString() timezone math.
+const localDateStr = () => {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
 };
 
-export const todayEndISO = () => {
-  const d = new Date();
-  d.setHours(23, 59, 59, 999);
-  return d.toISOString();
-};
+export const todayISO = () => `${localDateStr()}T00:00:00.000Z`;
+
+export const todayEndISO = () => `${localDateStr()}T23:59:59.999Z`;
 
 export const sixMonthsAgoISO = () => {
   const d = new Date();

@@ -24,8 +24,9 @@ const ALLOWED_PATIENT_ROLES = ['patient', 'guardian'];
 /**
  * Resolve permissions from the tenant's Role collection, falling back to static map.
  */
-async function _resolvePermissions(role, tenantSlug) {
-  return getRolePermissions(role, tenantSlug);
+async function _resolvePermissions(role, tenantSlug, userId) {
+  if (!userId) return getRolePermissions(role, tenantSlug);
+  return require('../role/role.service').getEffectivePermissions(role, userId, tenantSlug);
 }
 
 /**
@@ -110,7 +111,7 @@ async function login({ email, password, deviceId }, tenantSlug) {
     _lazyMigratePlatformPatient(email, user, tenantSlug).catch(() => {});
   }
 
-  const permissions = await _resolvePermissions(user.role, tenantSlug);
+  const permissions = await _resolvePermissions(user.role, tenantSlug, user._id);
   return { user: user.toJSON(), permissions, ...tokens };
 }
 
@@ -702,6 +703,7 @@ module.exports = {
   logout,
   forgotPassword,
   resetPassword,
+  syncPatientPassword: _syncPasswordToPlatform,
   syncUserDirectory: _syncUserDirectory,
   removeFromUserDirectory,
   registerDeviceToken,

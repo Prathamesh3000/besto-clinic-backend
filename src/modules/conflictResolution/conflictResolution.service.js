@@ -6,6 +6,8 @@ const { notifyAndEmit } = require('../../utils/notifyAndEmit');
 const { notifyFrontDesk } = require('../../utils/notifyFrontDesk');
 const { cancelReminders, cancelSingleReminder, scheduleReminders } = require('../../utils/reminderScheduler');
 const logger = require('../../utils/logger');
+const { doctorLabel } = require('../../utils/messageFormat');
+const { clinicNowFakeUtc } = require('../../utils/clinicTime');
 const {
   APPOINTMENT_STATUS,
   CONFLICT_RESOLUTION_STATUS,
@@ -234,6 +236,12 @@ async function getNextAvailableSlots(tenantSlug, doctorId, branchId, afterDate, 
   const DoctorScheduleOverride = conn.model('DoctorScheduleOverride');
   const DoctorLeave = conn.model('DoctorLeave');
   const Appointment = conn.model('Appointment');
+  const ClinicHoliday = conn.model('ClinicHoliday');
+
+  // Branch-less appointment: fall back to the doctor's / clinic's only branch
+  if (!branchId) {
+    branchId = await require('../appointment/resolveBranch').resolveDefaultBranch(conn, doctorId);
+  }
 
   // Get schedule template
   const schedule = await DoctorSchedule.findOne({
@@ -248,6 +256,8 @@ async function getNextAvailableSlots(tenantSlug, doctorId, branchId, afterDate, 
   const slotDuration = schedule.slotDuration || 30;
   const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
   const slots = [];
+  // Slot times are fake-UTC clinic wall time, so compare with clinic 'now' in the same convention.
+  const nowFake = clinicNowFakeUtc();
   const startDate = new Date(afterDate);
   startDate.setUTCHours(0, 0, 0, 0);
 
@@ -265,6 +275,19 @@ async function getNextAvailableSlots(tenantSlug, doctorId, branchId, afterDate, 
       endDate: { $gte: dateNorm },
     }).lean();
     if (leave) continue;
+
+    // Clinic holidays (all branches, or this branch)
+    const holidayFilter = {
+      isActive: true,
+      deletedAt: null,
+      startDate: { $lt: new Date(dateNorm.getTime() + 24 * 60 * 60 * 1000) },
+      endDate: { $gte: dateNorm },
+    };
+    if (branchId) {
+      holidayFilter.$or = [{ branches: { $size: 0 } }, { branches: { $exists: false } }, { branches: branchId }];
+    }
+    const holiday = await ClinicHoliday.findOne(holidayFilter).lean();
+    if (holiday) continue;
 
     // Check for override
     const override = await DoctorScheduleOverride.findOne({
@@ -305,7 +328,7 @@ async function getNextAvailableSlots(tenantSlug, doctorId, branchId, afterDate, 
         slotDate.setUTCHours(Math.floor(t / 60), t % 60, 0, 0);
 
         // Skip past slots
-        if (slotDate <= new Date()) continue;
+        if (slotDate <= nowFake) continue;
 
         // Check if already booked
         const slotEnd = new Date(slotDate.getTime() + slotDuration * 60 * 1000);
@@ -339,6 +362,33 @@ async function getNextAvailableSlots(tenantSlug, doctorId, branchId, afterDate, 
 async function rescheduleAppointment(tenantSlug, appointmentId, newScheduledAt, userId, reason) {
   const conn = await getTenantConnection(tenantSlug);
   const Appointment = conn.model('Appointment');
+
+  // Validate the target time (leave, holiday, day off, working hours, branch hours) and conflicts
+  const target = await Appointment.findOne({ _id: appointmentId, status: { $in: ACTIVE_STATUSES }, deletedAt: null })
+    .select('doctor branch duration').lean();
+  if (!target) {
+    throw ApiError.badRequest('Appointment not found, already resolved, or status changed');
+  }
+  const duration = target.duration || 30;
+  const newStart = new Date(newScheduledAt);
+  if (Number.isNaN(newStart.getTime())) throw ApiError.badRequest('Invalid new date/time');
+  const targetBranch = target.branch
+    || await require('../appointment/resolveBranch').resolveDefaultBranch(conn, target.doctor);
+  await require('../../services/availability.service').validateBookingTime(
+    target.doctor, newStart, duration, tenantSlug, targetBranch ? String(targetBranch) : undefined,
+  );
+  const newEnd = new Date(newStart.getTime() + duration * 60000);
+  const nearby = await Appointment.find({
+    _id: { $ne: appointmentId },
+    doctor: target.doctor,
+    status: { $in: ACTIVE_STATUSES },
+    deletedAt: null,
+    scheduledAt: { $gt: new Date(newStart.getTime() - 240 * 60000), $lt: newEnd },
+  }).select('scheduledAt duration').lean();
+  const clash = nearby.some((o) => new Date(o.scheduledAt).getTime() + (o.duration || 30) * 60000 > newStart.getTime());
+  if (clash) {
+    throw ApiError.conflict('Doctor already has an appointment at the selected time');
+  }
 
   // CAS: only update if still active
   const appointment = await Appointment.findOneAndUpdate(
@@ -399,7 +449,7 @@ async function rescheduleAppointment(tenantSlug, appointmentId, newScheduledAt, 
     await notifyAndEmit({
       recipient: updated.patient._id,
       title: 'Appointment Rescheduled',
-      message: `Your appointment with Dr. ${updated.doctor?.name || 'your doctor'} has been rescheduled. Reason: ${reason}`,
+      message: `Your appointment with ${doctorLabel(updated.doctor?.name, 'your doctor')} has been rescheduled. Reason: ${reason}`,
       type: NOTIFICATION_TYPE.APPOINTMENT,
       metadata: { appointmentId, action: 'rescheduled' },
     }, tenantSlug);
@@ -487,7 +537,7 @@ async function cancelWithRefund(tenantSlug, appointmentId, userId, reason) {
     await notifyAndEmit({
       recipient: appointment.patient._id,
       title: 'Appointment Cancelled',
-      message: `Your appointment with Dr. ${appointment.doctor?.name || 'your doctor'} has been cancelled due to a schedule change.${amountText}`,
+      message: `Your appointment with ${doctorLabel(appointment.doctor?.name, 'your doctor')} has been cancelled due to a schedule change.${amountText}`,
       type: NOTIFICATION_TYPE.APPOINTMENT,
       metadata: { appointmentId, action: 'cancelled_refund' },
     }, tenantSlug);
@@ -595,7 +645,7 @@ async function cancelWithCredit(tenantSlug, appointmentId, userId, reason) {
     await notifyAndEmit({
       recipient: appointment.patient._id,
       title: 'Appointment Cancelled — Wallet Credited',
-      message: `Your appointment with Dr. ${appointment.doctor?.name || 'your doctor'} has been cancelled due to a schedule change.${creditText}`,
+      message: `Your appointment with ${doctorLabel(appointment.doctor?.name, 'your doctor')} has been cancelled due to a schedule change.${creditText}`,
       type: NOTIFICATION_TYPE.APPOINTMENT,
       metadata: { appointmentId, action: 'cancelled_credit' },
     }, tenantSlug);
@@ -647,7 +697,7 @@ async function cancelUnpaid(tenantSlug, appointmentId, userId, reason) {
     await notifyAndEmit({
       recipient: appointment.patient._id,
       title: 'Appointment Cancelled',
-      message: `Your appointment with Dr. ${appointment.doctor?.name || 'your doctor'} has been cancelled due to a schedule change.`,
+      message: `Your appointment with ${doctorLabel(appointment.doctor?.name, 'your doctor')} has been cancelled due to a schedule change.`,
       type: NOTIFICATION_TYPE.APPOINTMENT,
       metadata: { appointmentId, action: 'cancelled_schedule_change' },
     }, tenantSlug);

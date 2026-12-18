@@ -11,7 +11,7 @@ import { useSafeTenantAuth, useSafePatientAuth } from '../../hooks/useSafeAuth';
 import {
   createEmergencyRequest, getEmergencySession, cancelEmergencySession,
   getPatientVideoMessages, sendPatientVideoMessage,
-  markVideoMessageRead, sharePatientVideoFile,
+  markVideoMessageRead, sharePatientVideoFile, getPresenceSnapshot,
 } from '../api';
 import { emergencyBus, initSocket } from '../../lib/socket';
 import { SessionChatThread } from '../../lib/telemedicine/SessionChatThread';
@@ -492,6 +492,20 @@ function HeroCopy({ phase, onBack, onStart }) {
 /* ─── Hero illustration compositions ─── */
 
 function TriageIllustration() {
+  // 'available' | 'unavailable' | 'unknown' — driven by the presence call; any error stays neutral.
+  const [availability, setAvailability] = useState('unknown');
+  useEffect(() => {
+    let cancelled = false;
+    getPresenceSnapshot()
+      .then((resp) => {
+        if (cancelled) return;
+        const list = resp?.data || resp;
+        if (!Array.isArray(list)) return;
+        setAvailability(list.some((e) => e?.status === 'online') ? 'available' : 'unavailable');
+      })
+      .catch(() => { /* neutral state, never surface the error */ });
+    return () => { cancelled = true; };
+  }, []);
   return (
     <>
       {/* Back card — On-call doctor */}
@@ -508,18 +522,31 @@ function TriageIllustration() {
           <div className="min-w-0">
             <p className="text-xs font-bold text-neutral-900 font-display">On-call doctor</p>
             <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="relative flex w-1.5 h-1.5">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
-                <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              </span>
-              <span className="text-[10px] font-semibold text-emerald-700">Available now</span>
+              {availability === 'available' ? (
+                <>
+                  <span className="relative flex w-1.5 h-1.5">
+                    <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 animate-ping" />
+                    <span className="relative inline-flex w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  </span>
+                  <span className="text-[10px] font-semibold text-emerald-700">Available now</span>
+                </>
+              ) : availability === 'unavailable' ? (
+                <>
+                  <span className="inline-flex w-1.5 h-1.5 rounded-full bg-neutral-400" />
+                  <span className="text-[10px] font-semibold text-neutral-500">No doctor online right now</span>
+                </>
+              ) : (
+                <span className="text-[10px] font-semibold text-neutral-500">Check availability</span>
+              )}
             </div>
           </div>
         </div>
-        <div className="mt-3 pt-3 border-t border-neutral-100 flex items-center justify-between">
-          <span className="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Response</span>
-          <span className="text-[11px] font-bold text-red-600">&lt; 2 min</span>
-        </div>
+        {availability === 'available' && (
+          <div className="mt-3 pt-3 border-t border-neutral-100 flex items-center justify-between">
+            <span className="text-[10px] text-neutral-400 font-medium uppercase tracking-wider">Response</span>
+            <span className="text-[11px] font-bold text-red-600">&lt; 2 min</span>
+          </div>
+        )}
       </motion.div>
 
       {/* Floating ECG chip — top right */}

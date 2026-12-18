@@ -8,6 +8,7 @@ const { getActiveRoleSlugs, getActiveRolesMap } = require('../role/role.service'
 const { syncUserDirectory } = require('../auth/auth.service');
 const { validateBulkRow, bulkRowError } = require('../../utils/bulkRows');
 const { bulkStaffRowSchema } = require('./staff.validator');
+const { ROLES } = require('../../config/constants');
 
 /** Fallback staff roles if Role collection hasn't been seeded yet. */
 const STAFF_ROLES_FALLBACK = [
@@ -16,6 +17,30 @@ const STAFF_ROLES_FALLBACK = [
 
 /** Groups excluded from staff management (doctors, patients handled by dedicated modules). */
 const STAFF_EXCLUDED_GROUPS = ['clinical'];
+
+/** Roles that can never be assigned through staff management. */
+const PROTECTED_ROLES = ['super_admin', 'product_owner'];
+
+/** Same ordering as user.service ROLE_HIERARCHY (higher index = higher authority). */
+const ROLE_HIERARCHY = [
+  ROLES.PATIENT, ROLES.GUARDIAN, ROLES.SUPPORT_STAFF, ROLES.RECEPTIONIST, ROLES.ACCOUNTANT,
+  ROLES.BILLING_OFFICER, ROLES.HR_PAYROLL_MANAGER, ROLES.IT_SUPPORT, ROLES.DOCTOR,
+  ROLES.DEPARTMENT_MANAGER, ROLES.MANAGER, ROLES.ADMIN, ROLES.SUPER_ADMIN, ROLES.PRODUCT_OWNER,
+];
+
+/** Throws if the role is protected or (when the caller is known) not below the caller's level. */
+function _assertCanAssignRole(role, requestingUser) {
+  if (PROTECTED_ROLES.includes(role)) {
+    throw ApiError.forbidden('Cannot assign protected roles');
+  }
+  if (requestingUser) {
+    const callerLevel = ROLE_HIERARCHY.indexOf(requestingUser.role);
+    const targetLevel = ROLE_HIERARCHY.indexOf(role);
+    if (targetLevel >= 0 && targetLevel >= callerLevel) {
+      throw ApiError.forbidden(`Role "${requestingUser.role}" cannot create staff with role "${role}"`);
+    }
+  }
+}
 
 /** Escape special regex characters to prevent ReDoS / regex injection. */
 function _escapeRegex(str) {
@@ -110,7 +135,7 @@ async function getStaffById(id, tenantSlug) {
   return staff;
 }
 
-async function createStaff(data, tenantSlug) {
+async function createStaff(data, tenantSlug, requestingUser) {
   // Resolve role to a valid slug (supports name and case-insensitive matching)
   const resolved = await _resolveRole(data.role, tenantSlug);
   if (!resolved) {
@@ -118,6 +143,7 @@ async function createStaff(data, tenantSlug) {
     throw ApiError.badRequest(`Invalid staff role: "${data.role}". Valid roles: ${staffRoles.join(', ')}`);
   }
   data.role = resolved;
+  _assertCanAssignRole(resolved, requestingUser);
 
   const Clinic = mongoose.model('Clinic');
   const conn = await getTenantConnection(tenantSlug);
@@ -200,7 +226,7 @@ async function deactivateStaff(id, tenantSlug) {
   return staff;
 }
 
-async function bulkCreateStaff(rows, tenantSlug) {
+async function bulkCreateStaff(rows, tenantSlug, requestingUser) {
   const conn = await getTenantConnection(tenantSlug);
   const Branch = conn.model('Branch');
   const results = { totalReceived: rows.length, successCount: 0, errorCount: 0, errors: [], created: [] };
@@ -236,7 +262,7 @@ async function bulkCreateStaff(rows, tenantSlug) {
         }
         row.role = resolvedRole;
       }
-      const staff = await createStaff(row, tenantSlug);
+      const staff = await createStaff(row, tenantSlug, requestingUser);
       results.successCount++;
       results.created.push(staff);
     } catch (err) {

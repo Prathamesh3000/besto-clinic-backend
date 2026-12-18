@@ -8,6 +8,8 @@ const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { uploadFile } = require('../../services/storage.service');
 const { notifyAndEmit } = require('../../utils/notifyAndEmit');
 const { logAccess } = require('../../utils/logAccess');
+const { clinicParts, clinicMonthRange, clinicNowFakeUtc } = require('../../utils/clinicTime');
+const { doctorLabel, formatClinicDate, formatRealDate } = require('../../utils/messageFormat');
 
 // ── Dashboard Stats ─────────────────────────────────────
 
@@ -17,21 +19,17 @@ async function getDoctorDashboardStats(doctorId, tenantSlug) {
   const Invoice = conn.model('Invoice');
   const EmergencySession = conn.model('EmergencySession');
 
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
-
-  const monthStart = new Date();
-  monthStart.setDate(1);
-  monthStart.setHours(0, 0, 0, 0);
-  const monthEnd = new Date();
-  monthEnd.setMonth(monthEnd.getMonth() + 1, 0);
-  monthEnd.setHours(23, 59, 59, 999);
-
-  const weekEnd = new Date();
-  weekEnd.setDate(weekEnd.getDate() + 7);
-  weekEnd.setHours(23, 59, 59, 999);
+  // Appointment times are fake-UTC (clinic wall time with a Z): build the day/week
+  // windows from the clinic IST date and read them as UTC. Invoice timestamps are
+  // real instants, so the revenue month uses the clinic-local month range.
+  const p = clinicParts();
+  const todayStart = new Date(Date.UTC(p.year, p.month, p.day));
+  const todayEnd = new Date(Date.UTC(p.year, p.month, p.day, 23, 59, 59, 999));
+  const weekEnd = new Date(Date.UTC(p.year, p.month, p.day + 7, 23, 59, 59, 999));
+  const monthStart = new Date(Date.UTC(p.year, p.month, 1));
+  const monthEnd = new Date(Date.UTC(p.year, p.month + 1, 0, 23, 59, 59, 999));
+  const { start: realMonthStart, end: realMonthEnd } = clinicMonthRange();
+  const nowFake = clinicNowFakeUtc();
 
   const doctorOid = new mongoose.Types.ObjectId(doctorId);
 
@@ -81,8 +79,8 @@ async function getDoctorDashboardStats(doctorId, tenantSlug) {
           status: { $in: [INVOICE_STATUS.PAID, INVOICE_STATUS.PARTIALLY_PAID] },
           deletedAt: null,
           $or: [
-            { paidAt: { $gte: monthStart, $lte: monthEnd } },
-            { status: INVOICE_STATUS.PARTIALLY_PAID, updatedAt: { $gte: monthStart, $lte: monthEnd } },
+            { paidAt: { $gte: realMonthStart, $lte: realMonthEnd } },
+            { status: INVOICE_STATUS.PARTIALLY_PAID, updatedAt: { $gte: realMonthStart, $lte: realMonthEnd } },
           ],
         },
       },
@@ -95,7 +93,7 @@ async function getDoctorDashboardStats(doctorId, tenantSlug) {
     // 7. Next upcoming appointment
     Appointment.findOne({
       doctor: doctorId,
-      scheduledAt: { $gt: new Date() },
+      scheduledAt: { $gt: nowFake },
       status: { $in: [APPOINTMENT_STATUS.CONFIRMED, APPOINTMENT_STATUS.CHECKED_IN, APPOINTMENT_STATUS.REQUESTED] },
     })
       .sort({ scheduledAt: 1 })
@@ -287,7 +285,7 @@ async function startConsultation(data, callerId, tenantSlug, callerRole) {
     await notifyAndEmit({
       recipient: patientDoc.user,
       title: 'Consultation Started',
-      message: `Dr. ${doctor?.name || 'Your doctor'} has started your consultation.`,
+      message: `${doctorLabel(doctor?.name, 'Your doctor')} has started your consultation.`,
       type: 'appointment',
       metadata: { appointmentId: appointment._id, treatmentId: record._id },
     }, tenantSlug);
@@ -308,7 +306,7 @@ async function startConsultation(data, callerId, tenantSlug, callerRole) {
   // Notify front-desk and admin staff that consultation started
   const { notifyFrontDesk } = require('../../utils/notifyFrontDesk');
   const { notifyAdmins } = require('../../utils/notifyAdmins');
-  const consultStartMsg = `Dr. ${doctor?.name || 'A doctor'} started consultation with ${appointment.patient.name || 'a patient'}.`;
+  const consultStartMsg = `${doctorLabel(doctor?.name, 'A doctor')} started consultation with ${appointment.patient.name || 'a patient'}.`;
   const consultStartMeta = { appointmentId: appointment._id, treatmentId: record._id };
 
   notifyFrontDesk(tenantSlug, {
@@ -642,7 +640,7 @@ async function completeConsultation(treatmentId, data, callerId, tenantSlug, cal
     await notifyAndEmit({
       recipient: patient.user,
       title: 'Consultation Completed',
-      message: `Dr. ${doctor?.name || 'Your doctor'} has completed your consultation.${prescriptionSuffix}`,
+      message: `${doctorLabel(doctor?.name, 'Your doctor')} has completed your consultation.${prescriptionSuffix}`,
       type: 'appointment',
       metadata: { treatmentId, appointmentId: record.appointment, prescriptionId: prescription?._id },
     }, tenantSlug);
@@ -652,7 +650,7 @@ async function completeConsultation(treatmentId, data, callerId, tenantSlug, cal
   const { notifyFrontDesk } = require('../../utils/notifyFrontDesk');
   const { notifyAdmins } = require('../../utils/notifyAdmins');
   const completeSuffix = prescription ? ' Prescription issued.' : '';
-  const completeMsg = `Dr. ${doctor?.name || 'A doctor'} completed consultation with ${patient?.name || 'a patient'}.${completeSuffix}`;
+  const completeMsg = `${doctorLabel(doctor?.name, 'A doctor')} completed consultation with ${patient?.name || 'a patient'}.${completeSuffix}`;
   const completeMeta = { appointmentId: record.appointment, treatmentId, prescriptionId: prescription?._id };
 
   notifyFrontDesk(tenantSlug, {
@@ -836,7 +834,7 @@ async function createFollowUp(data, callerId, tenantSlug, callerRole) {
       status: APPOINTMENT_STATUS.CONFIRMED,
       source: 'follow_up',
       branch: originalAppointment?.branch,
-      notes: data.message || `Follow-up from consultation on ${new Date(record.createdAt).toLocaleDateString()}`,
+      notes: data.message || `Follow-up from consultation on ${formatRealDate(record.createdAt)}`,
       createdBy: doctorId,
       reminderTimings,
       parentAppointment: record.appointment || undefined,
@@ -864,8 +862,8 @@ async function createFollowUp(data, callerId, tenantSlug, callerRole) {
   const patient = await Patient.findById(record.patient).select('user name').lean();
   if (patient?.user) {
     const doctor = await User.findById(doctorId).select('name').lean();
-    const doctorName = doctor?.name || 'Your doctor';
-    const dateStr = new Date(data.followUpDate).toLocaleDateString();
+    const doctorName = doctorLabel(doctor?.name, 'Your doctor');
+    const dateStr = formatClinicDate(data.followUpDate);
 
     await notifyAndEmit({
       recipient: patient.user,

@@ -87,6 +87,7 @@ export default function DoctorPatients() {
   const [genderFilter, setGenderFilter] = useState('all');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const [allTotal, setAllTotal] = useState(0); // unaffected by search and filters
   const searchTimer = useRef(null);
 
   // Drawer state
@@ -104,7 +105,9 @@ export default function DoctorPatients() {
       // ApiResponse.paginated puts items in `data` and counts in `meta`
       const list = Array.isArray(d) ? d : (d.patients || d.data || d.items || []);
       setPatients(Array.isArray(list) ? list : []);
-      setTotal(res?.meta?.total ?? res?.pagination?.total ?? (typeof d === 'object' && !Array.isArray(d) ? d.total : null) ?? list.length ?? 0);
+      const count = res?.meta?.total ?? res?.pagination?.total ?? (typeof d === 'object' && !Array.isArray(d) ? d.total : null) ?? list.length ?? 0;
+      setTotal(count);
+      if (!searchVal && gender === 'all') setAllTotal(count);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -153,7 +156,7 @@ export default function DoctorPatients() {
       {/* ── Page Header ────────────────────────────── */}
       <PageHeader
         title="My Patients"
-        subtitle={`${total} patient${total !== 1 ? 's' : ''} total`}
+        subtitle={`${allTotal} patient${allTotal !== 1 ? 's' : ''} total`}
       />
 
       {/* ── Toolbar ────────────────────────────────── */}

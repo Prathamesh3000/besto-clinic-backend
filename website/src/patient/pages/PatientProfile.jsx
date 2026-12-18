@@ -28,6 +28,16 @@ const fmtDateInput = (d) => {
   return `${y}-${m}-${day}`;
 };
 
+/** Empty is allowed; otherwise digits with optional leading +, spaces/dashes/parens, 7-15 digits. */
+function validPhone(v) {
+  const t = (v || '').trim();
+  if (!t) return true;
+  if (!/^\+?[\d\s\-()]+$/.test(t)) return false;
+  const n = t.replace(/\D/g, '').length;
+  return n >= 7 && n <= 15;
+}
+const PHONE_MSG = 'Enter a valid phone number (7-15 digits, optional leading +)';
+
 const GENDER_OPTIONS = [
   { value: 'male', label: 'Male' },
   { value: 'female', label: 'Female' },
@@ -50,6 +60,7 @@ export default function PatientProfile() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null);
   const [form, setForm] = useState({});
+  const [errors, setErrors] = useState({});
 
   /* ── Fetch ── */
 
@@ -103,6 +114,7 @@ export default function PatientProfile() {
   const cancelEditing = () => {
     setEditing(false);
     setForm({});
+    setErrors({});
   };
 
   const updateField = (key, value) => {
@@ -124,9 +136,15 @@ export default function PatientProfile() {
   };
 
   const handleSave = async () => {
+    const errs = {};
+    if (!validPhone(form.phone)) errs.phone = PHONE_MSG;
+    if (!validPhone(form.emergencyContact?.phone)) errs.emergencyPhone = PHONE_MSG;
+    setErrors(errs);
+    if (Object.keys(errs).length) return;
     setSaving(true);
     try {
       const payload = { ...form };
+      if (!payload.phone || !payload.phone.trim()) delete payload.phone;
       if (payload.dateOfBirth) payload.dateOfBirth = new Date(payload.dateOfBirth).toISOString();
       await updatePatientProfile(activePatientId, payload);
       setToast({ type: 'success', msg: 'Profile updated successfully' });
@@ -302,6 +320,7 @@ export default function PatientProfile() {
               inputValue={form.phone}
               onChange={(v) => updateField('phone', v)}
               type="tel"
+              error={errors.phone}
               missing={!profile.phone}
             />
             <ProfileField
@@ -428,6 +447,7 @@ export default function PatientProfile() {
               inputValue={form.emergencyContact?.phone}
               onChange={(v) => updateEmergency('phone', v)}
               type="tel"
+              error={errors.emergencyPhone}
             />
             <ProfileField
               label="Relationship"
@@ -493,7 +513,7 @@ export default function PatientProfile() {
 
 /* ─── Sub-components ──────────────────────────────── */
 
-function ProfileField({ label, value, placeholder, editing, inputValue, onChange, type = 'text', missing }) {
+function ProfileField({ label, value, placeholder, editing, inputValue, onChange, type = 'text', missing, error }) {
   if (editing) {
     return (
       <div>
@@ -505,8 +525,9 @@ function ProfileField({ label, value, placeholder, editing, inputValue, onChange
           value={inputValue || ''}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder || label}
-          className="w-full h-10 px-3 text-sm text-neutral-900 bg-neutral-50 border border-neutral-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-300 focus:border-primary-300 transition-all"
+          className={`w-full h-10 px-3 text-sm text-neutral-900 bg-neutral-50 border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-300 focus:border-primary-300 transition-all ${error ? 'border-red-400' : 'border-neutral-200'}`}
         />
+        {error && <p className="text-xs text-red-500 mt-1">{error}</p>}
       </div>
     );
   }

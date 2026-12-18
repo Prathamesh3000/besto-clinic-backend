@@ -306,8 +306,13 @@ async function quote(tenantSlug, input) {
       proration = await pricingService.calculateProration(
         subscription._id, targetPlan._id, billingCycle, addOns,
       );
-      // Never refund on an upgrade — a negative net just means "nothing to pay".
-      amountDue = Math.max(0, proration.netAmount);
+      // An upgrade starts a FRESH full period (see _applyPaidPlan), so the clinic
+      // pays the full price of the new plan minus the credit for what is left of
+      // the old one. calculateProration's netAmount only charges the new plan for
+      // the remaining days, which undercharged (e.g. ₹11,810 for a ₹19,999 plan
+      // that then ran a full 30 days — or ₹1.18 lakh for a full year's plan).
+      // Never refund on an upgrade — a negative result just means "nothing to pay".
+      amountDue = Math.max(0, composed.totalBeforeDiscounts - proration.proratedCredit);
     } catch (err) {
       logger.warn('Proration failed for %s (%s) — charging full price', tenantSlug, err.message);
     }

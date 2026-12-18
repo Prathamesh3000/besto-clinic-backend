@@ -10,6 +10,8 @@ const { notifyAndEmit } = require('../../utils/notifyAndEmit');
 const { logAccess } = require('../../utils/logAccess');
 const { resolveBookingPolicy } = require('../../utils/resolveBookingPolicy');
 const Clinic = require('../../models/platform/Clinic');
+const { clinicNowFakeUtc } = require('../../utils/clinicTime');
+const { doctorLabel, formatClinicDate, formatClinicDateTime, formatRealDate } = require('../../utils/messageFormat');
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -94,7 +96,7 @@ async function getPortalDashboard(patientId, userId, tenantSlug) {
   const Invoice = conn.model('Invoice');
   const Notification = conn.model('Notification');
 
-  const now = new Date();
+  const now = clinicNowFakeUtc();
 
   const [
     upcomingAppointments,
@@ -111,11 +113,12 @@ async function getPortalDashboard(patientId, userId, tenantSlug) {
     }),
     Appointment.findOne({
       patient: patient._id,
+      deletedAt: null,
       status: { $in: ['requested', 'confirmed', 'checked_in'] },
       scheduledAt: { $gte: now },
     })
       .sort({ scheduledAt: 1 })
-      .populate('doctor', 'name specialization')
+      .populate({ path: 'doctor', select: 'name specialization department branch', populate: [{ path: 'department', select: 'name' }, { path: 'branch', select: 'name' }] })
       .lean(),
     Prescription.countDocuments({ patient: patient._id, deletedAt: null, status: 'active' }),
     Invoice.aggregate([
@@ -172,7 +175,7 @@ async function listPatientAppointments(query, patientId, userId, tenantSlug) {
   const [items, total] = await Promise.all([
     Appointment.find(filter)
       .sort(sort).skip(skip).limit(limit)
-      .populate('doctor', 'name specialization')
+      .populate({ path: 'doctor', select: 'name specialization department', populate: { path: 'department', select: 'name' } })
       .populate('branch', 'name'),
     Appointment.countDocuments(filter),
   ]);
@@ -199,7 +202,7 @@ async function getAppointmentById(appointmentId, userId, tenantSlug) {
   if (!patients.length) throw ApiError.forbidden('Access denied');
 
   const appointment = await Appointment.findById(appointmentId)
-    .populate('doctor', 'name specialization consultationFee')
+    .populate({ path: 'doctor', select: 'name specialization consultationFee department', populate: { path: 'department', select: 'name' } })
     .populate('branch', 'name address')
     .populate('patient', 'name patientId');
   if (!appointment) throw ApiError.notFound('Appointment not found');
@@ -211,14 +214,14 @@ async function getAppointmentById(appointmentId, userId, tenantSlug) {
   }
 
   const doctorName = appointment.doctor?.name;
-  const apptDate = appointment.scheduledAt ? new Date(appointment.scheduledAt).toLocaleDateString('en-IN') : '';
+  const apptDate = appointment.scheduledAt ? formatClinicDate(appointment.scheduledAt) : '';
   logAccess(conn, {
     patient: appointment.patient?._id || appointment.patient,
     accessedBy: userId,
     accessType: 'view',
     resource: 'appointment',
     resourceId: appointment._id,
-    description: `Viewed ${appointment.type || 'appointment'} with Dr. ${doctorName || 'Unknown'} on ${apptDate}`,
+    description: `Viewed ${appointment.type || 'appointment'} with ${doctorLabel(doctorName, 'Unknown')} on ${apptDate}`,
     metadata: { doctorName, appointmentType: appointment.type, scheduledAt: appointment.scheduledAt, status: appointment.status },
   });
 
@@ -312,7 +315,7 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
     accessType: 'create',
     resource: 'appointment',
     resourceId: appointment._id,
-    description: `Booked ${data.type || 'consultation'} appointment for ${new Date(data.scheduledAt).toLocaleDateString('en-IN')}`,
+    description: `Booked ${data.type || 'consultation'} appointment for ${formatClinicDate(data.scheduledAt)}`,
     metadata: { appointmentType: data.type, scheduledAt: data.scheduledAt, doctorId: String(data.doctor), branchId: data.branch ? String(data.branch) : null },
   });
 
@@ -369,7 +372,7 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
         doctor: data.doctor,
         branch: data.branch,
         items: [{
-          description: `Consultation with Dr. ${doctorUser?.name || 'Doctor'}`,
+          description: `Consultation with ${doctorLabel(doctorUser?.name)}`,
           quantity: 1,
           unitPrice: consultationFee,
           discount: 0,
@@ -464,7 +467,7 @@ async function cancelAppointment(appointmentId, reason, patientId, userId, tenan
   // Enforce cancellation cutoff policy
   const policy = await resolveBookingPolicy(tenantSlug);
   if (policy.cancellationCutoffMin != null && appointment.scheduledAt) {
-    const msUntilAppt = new Date(appointment.scheduledAt).getTime() - Date.now();
+    const msUntilAppt = new Date(appointment.scheduledAt).getTime() - clinicNowFakeUtc().getTime();
     if (msUntilAppt < policy.cancellationCutoffMin * 60000) {
       const display = policy.cancellationCutoffMin >= 60
         ? `${Math.round(policy.cancellationCutoffMin / 60)} hour(s)`
@@ -490,7 +493,7 @@ async function cancelAppointment(appointmentId, reason, patientId, userId, tenan
     accessType: 'cancel',
     resource: 'appointment',
     resourceId: appointment._id,
-    description: `Cancelled appointment on ${appointment.scheduledAt ? new Date(appointment.scheduledAt).toLocaleDateString('en-IN') : 'N/A'}`,
+    description: `Cancelled appointment on ${appointment.scheduledAt ? formatClinicDate(appointment.scheduledAt) : 'N/A'}`,
     metadata: { reason, scheduledAt: appointment.scheduledAt, doctorId: String(appointment.doctor) },
   });
 
@@ -535,7 +538,7 @@ async function cancelAppointment(appointmentId, reason, patientId, userId, tenan
 
   // Notify doctor of patient cancellation
   const dateStr = appointment.scheduledAt
-    ? new Date(appointment.scheduledAt).toLocaleDateString()
+    ? formatClinicDateTime(appointment.scheduledAt)
     : '';
   await notifyAndEmit({
     recipient: appointment.doctor,
@@ -595,7 +598,7 @@ async function rescheduleAppointment(appointmentId, newScheduledAt, patientId, u
   const policy = await resolveBookingPolicy(tenantSlug);
 
   if (policy.rescheduleCutoffMin != null && appointment.scheduledAt) {
-    const msUntilAppt = new Date(appointment.scheduledAt).getTime() - Date.now();
+    const msUntilAppt = new Date(appointment.scheduledAt).getTime() - clinicNowFakeUtc().getTime();
     if (msUntilAppt < policy.rescheduleCutoffMin * 60000) {
       const display = policy.rescheduleCutoffMin >= 60
         ? `${Math.round(policy.rescheduleCutoffMin / 60)} hour(s)`
@@ -646,7 +649,7 @@ async function rescheduleAppointment(appointmentId, newScheduledAt, patientId, u
     accessType: 'update',
     resource: 'appointment',
     resourceId: appointment._id,
-    description: `Rescheduled appointment to ${scheduledAt.toLocaleDateString('en-IN')}`,
+    description: `Rescheduled appointment to ${formatClinicDate(scheduledAt)}`,
     metadata: { previousDate: appointment.scheduledAt, newDate: scheduledAt, doctorId: String(appointment.doctor) },
   });
 
@@ -670,7 +673,7 @@ async function rescheduleAppointment(appointmentId, newScheduledAt, patientId, u
   await appointment.save();
 
   // Notify doctor of reschedule
-  const newDateStr = scheduledAt.toLocaleDateString();
+  const newDateStr = formatClinicDateTime(scheduledAt);
   await notifyAndEmit({
     recipient: appointment.doctor,
     title: 'Appointment Rescheduled',
@@ -818,6 +821,11 @@ async function initiatePayment(invoiceId, patientId, userId, tenantSlug) {
   const razorpay = require('../../utils/razorpay');
   const patient = await _resolvePatientAccess(userId, patientId, conn);
 
+  const gatewayCfg = razorpay.checkConfig();
+  if (!gatewayCfg.ok) {
+    throw new ApiError(503, 'Online payment is temporarily unavailable. Please pay at the clinic or try again later.');
+  }
+
   const Invoice = conn.model('Invoice');
   const Payment = conn.model('Payment');
   const { PAYMENT_MODE, PAYMENT_STATUS } = require('../../config/constants');
@@ -844,11 +852,17 @@ async function initiatePayment(invoiceId, patientId, userId, tenantSlug) {
 
   // Create Razorpay order with tenantSlug in notes for webhook routing
   const receipt = `rcpt_${invoice.invoiceNumber}_${Date.now()}`;
-  const rzOrder = await razorpay.createOrder(amountPaise, 'INR', receipt, {
-    invoiceId: String(invoice._id),
-    invoiceNumber: invoice.invoiceNumber,
-    tenantSlug,
-  });
+  let rzOrder;
+  try {
+    rzOrder = await razorpay.createOrder(amountPaise, 'INR', receipt, {
+      invoiceId: String(invoice._id),
+      invoiceNumber: invoice.invoiceNumber,
+      tenantSlug,
+    });
+  } catch (err) {
+    // Never leak a gateway 401/4xx to the client: the patient app treats 401 as an expired session.
+    throw new ApiError(503, 'Online payment is temporarily unavailable. Please pay at the clinic or try again later.');
+  }
 
   // Create PENDING Payment record
   await Payment.create({
@@ -941,7 +955,7 @@ async function createShareToken(data, patientId, userId, tenantSlug) {
     accessType: 'share',
     resource: 'share_token',
     resourceId: shareToken._id,
-    description: `Created share link for ${data.recordType} records${data.sharedWith ? ' with ' + data.sharedWith : ''} (expires ${expiresAt.toLocaleDateString('en-IN')})`,
+    description: `Created share link for ${data.recordType} records${data.sharedWith ? ' with ' + data.sharedWith : ''} (expires ${formatRealDate(expiresAt)})`,
     metadata: { recordType: data.recordType, sharedWith: data.sharedWith || null, expiresInHours: data.expiresInHours, maxAccesses: data.maxAccesses },
   });
 
@@ -1517,15 +1531,30 @@ async function listAvailableDoctors(query, tenantSlug) {
   const { skip, limit, page } = parsePagination(query);
 
   const filter = { role: 'doctor', isActive: true };
-  if (query.department) filter.department = query.department;
   if (query.branch) filter.branch = query.branch;
   if (query.specialization) filter.specialization = query.specialization;
+  const and = [];
+  if (query.department) {
+    // Departments are per-branch and doctor.department is optional: match the id, any
+    // same-named department, or legacy doctors whose specialization equals the name.
+    const Department = conn.model('Department');
+    const dept = mongoose.Types.ObjectId.isValid(query.department)
+      ? await Department.findById(query.department).select('name').lean()
+      : null;
+    const or = [{ department: query.department }];
+    if (dept && dept.name) {
+      const nameRe = new RegExp(`^${dept.name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+      const sameName = await Department.find({ name: nameRe }).select('_id').lean();
+      if (sameName.length) or.push({ department: { $in: sameName.map((d) => d._id) } });
+      or.push({ department: { $in: [null] }, specialization: nameRe });
+    }
+    and.push({ $or: or });
+  }
   if (query.search) {
     const escaped = query.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = [
-      { name: { $regex: escaped, $options: 'i' } },
-    ];
+    and.push({ $or: [{ name: { $regex: escaped, $options: 'i' } }] });
   }
+  if (and.length) filter.$and = and;
 
   const [items, total] = await Promise.all([
     User.find(filter)
@@ -1611,14 +1640,14 @@ async function confirmAttendance(appointmentId, confirmationStatus, patientId, u
     accessType: 'update',
     resource: 'appointment',
     resourceId: appointment._id,
-    description: `${confirmationStatus === 'confirmed' ? 'Confirmed' : 'Declined'} attendance for appointment on ${new Date(appointment.scheduledAt).toLocaleDateString('en-IN')}`,
+    description: `${confirmationStatus === 'confirmed' ? 'Confirmed' : 'Declined'} attendance for appointment on ${formatClinicDate(appointment.scheduledAt)}`,
     metadata: { confirmationStatus, scheduledAt: appointment.scheduledAt, doctorId: String(appointment.doctor) },
   });
 
   // Notify doctor about patient's response
   const User = conn.model('User');
   const doctor = await User.findById(appointment.doctor).select('name').lean();
-  const dateStr = new Date(appointment.scheduledAt).toLocaleDateString();
+  const dateStr = formatClinicDateTime(appointment.scheduledAt);
   const isConfirmed = confirmationStatus === 'confirmed';
 
   await notifyAndEmit({
@@ -1999,7 +2028,7 @@ async function checkInAppointment(appointmentId, patientId, userId, tenantSlug) 
   const checkInBeforeMs = checkInPolicy.checkInWindowBeforeMin * 60 * 1000;
   const checkInAfterMs = checkInPolicy.checkInWindowAfterMin * 60 * 1000;
 
-  const now = Date.now();
+  const now = clinicNowFakeUtc().getTime();
   const scheduled = new Date(appointment.scheduledAt).getTime();
   if (now < scheduled - checkInBeforeMs) {
     throw ApiError.badRequest(
@@ -2023,7 +2052,7 @@ async function checkInAppointment(appointmentId, patientId, userId, tenantSlug) 
     accessType: 'update',
     resource: 'appointment',
     resourceId: appointment._id,
-    description: `Checked in for appointment on ${new Date(appointment.scheduledAt).toLocaleDateString('en-IN')}`,
+    description: `Checked in for appointment on ${formatClinicDate(appointment.scheduledAt)}`,
     metadata: { scheduledAt: appointment.scheduledAt, doctorId: String(appointment.doctor) },
   });
 

@@ -65,9 +65,36 @@ async function getHolidayById(id, tenantSlug) {
   return holiday;
 }
 
+/**
+ * Reject a holiday with the same name (case-insensitive) whose date range overlaps
+ * an existing one in the same branch scope (empty branches = all branches).
+ */
+async function assertNoDuplicateHoliday(ClinicHoliday, { name, startDate, endDate, branches }, excludeId) {
+  const escaped = String(name).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const filter = {
+    deletedAt: null,
+    name: { $regex: `^${escaped}$`, $options: 'i' },
+    startDate: { $lte: new Date(endDate) },
+    endDate: { $gte: new Date(startDate) },
+  };
+  if (excludeId) filter._id = { $ne: excludeId };
+  const candidates = await ClinicHoliday.find(filter).lean();
+  const mine = (branches || []).map(String);
+  const dup = candidates.find((h) => {
+    const theirs = (h.branches || []).map(String);
+    if (mine.length === 0 || theirs.length === 0) return true;
+    return theirs.some((b) => mine.includes(b));
+  });
+  if (dup) {
+    throw ApiError.conflict(`A holiday named "${dup.name}" already exists for an overlapping date range and branch`);
+  }
+}
+
 async function createHoliday(data, userId, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const ClinicHoliday = conn.model('ClinicHoliday');
+
+  await assertNoDuplicateHoliday(ClinicHoliday, data);
 
   const holiday = await ClinicHoliday.create({
     ...data,
@@ -80,6 +107,15 @@ async function createHoliday(data, userId, tenantSlug) {
 async function updateHoliday(id, data, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const ClinicHoliday = conn.model('ClinicHoliday');
+
+  const existing = await ClinicHoliday.findById(id).lean();
+  if (!existing) throw ApiError.notFound('Holiday not found');
+  await assertNoDuplicateHoliday(ClinicHoliday, {
+    name: data.name ?? existing.name,
+    startDate: data.startDate ?? existing.startDate,
+    endDate: data.endDate ?? existing.endDate,
+    branches: data.branches ?? existing.branches,
+  }, id);
 
   const holiday = await ClinicHoliday.findByIdAndUpdate(id, data, {
     new: true,

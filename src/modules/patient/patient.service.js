@@ -2,6 +2,7 @@
 
 const ApiError = require('../../utils/ApiError');
 const { parsePagination } = require('../../utils/pagination');
+const { clinicMonthRange } = require('../../utils/clinicTime');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
 const { INVOICE_STATUS, PAYMENT_STATUS, VIDEO_SESSION_STATUS } = require('../../config/constants');
@@ -43,12 +44,21 @@ async function listPatients(query, user, tenantSlug) {
     filter.user = user.userId;
   }
 
-  const [items, total] = await Promise.all([
+  // KPI cards describe every patient the caller can see, so they ignore the
+  // search box, the filters and the page.
+  const scope = { deletedAt: null };
+  if (filter.user) scope.user = filter.user;
+
+  const [items, total, all, male, female, newThisMonth] = await Promise.all([
     Patient.find(filter).sort(sort).skip(skip).limit(limit).populate('primaryDoctor', 'name'),
     Patient.countDocuments(filter),
+    Patient.countDocuments(scope),
+    Patient.countDocuments({ ...scope, gender: 'male' }),
+    Patient.countDocuments({ ...scope, gender: 'female' }),
+    Patient.countDocuments({ ...scope, createdAt: { $gte: clinicMonthRange().start } }),
   ]);
 
-  return { items, total, page, limit };
+  return { items, total, page, limit, stats: { total: all, male, female, newThisMonth } };
 }
 
 async function getPatientById(id, user, tenantSlug) {
