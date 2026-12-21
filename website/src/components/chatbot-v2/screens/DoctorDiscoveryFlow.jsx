@@ -3,10 +3,31 @@
  * Renders location card, city picker, specializations, and doctor results
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { MapPin, Loader2, Stethoscope, Star, ChevronRight, Building2 } from 'lucide-react';
-import useDoctorDiscovery, { CITY_COORDS, DENTAL_SPECIALIZATIONS } from '../hooks/useDoctorDiscovery';
+import useDoctorDiscovery from '../hooks/useDoctorDiscovery';
 import '../../../styles/chatbotDesignSystem.css';
+
+// Small text button used for "go back" actions
+function BackButton({ onClick, children }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        background: 'none',
+        border: 'none',
+        padding: '6px 0',
+        cursor: 'pointer',
+        fontFamily: 'var(--chatbot-font-body)',
+        fontSize: 'var(--chatbot-text-sm)',
+        fontWeight: 'var(--chatbot-weight-medium)',
+        color: 'var(--chatbot-brand-green)',
+      }}
+    >
+      {children}
+    </button>
+  );
+}
 
 // Location Permission Card
 function LocationCard({ onChoice, consumed }) {
@@ -97,7 +118,7 @@ function LocationCard({ onChoice, consumed }) {
 }
 
 // City Picker Card
-function CityPickerCard({ onSelect, consumed }) {
+function CityPickerCard({ cities = [], onSelect, onBack, consumed }) {
   if (consumed) return null;
 
   return (
@@ -123,9 +144,9 @@ function CityPickerCard({ onSelect, consumed }) {
       </h4>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        {Object.keys(CITY_COORDS).map((city) => (
+        {cities.map((city) => (
           <button
-            key={city}
+            key={city.city}
             onClick={() => onSelect(city)}
             style={{
               padding: '10px 12px',
@@ -149,16 +170,20 @@ function CityPickerCard({ onSelect, consumed }) {
               e.currentTarget.style.background = 'var(--chatbot-bg-card)';
             }}
           >
-            {city}
+            {city.city}
+            <span style={{ display: 'block', fontSize: 'var(--chatbot-text-xs)', color: 'var(--chatbot-text-tertiary)', fontWeight: 400 }}>
+              {city.doctorCount} {city.doctorCount === 1 ? 'dentist' : 'dentists'}
+            </span>
           </button>
         ))}
       </div>
+      {onBack && <div style={{ marginTop: '10px' }}><BackButton onClick={onBack}>← Back</BackButton></div>}
     </div>
   );
 }
 
 // Specialization Selection Card
-function SpecializationsCard({ onSelect, consumed }) {
+function SpecializationsCard({ specs = [], totalDoctors, onSelect, onChangeCity, consumed }) {
   if (consumed) return null;
 
   return (
@@ -184,10 +209,30 @@ function SpecializationsCard({ onSelect, consumed }) {
       </h4>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-        {DENTAL_SPECIALIZATIONS.map((spec) => (
+        {specs.length > 1 && (
           <button
-            key={spec}
-            onClick={() => onSelect(spec)}
+            onClick={() => onSelect(null)}
+            style={{
+              gridColumn: '1 / -1',
+              padding: '10px 12px',
+              fontFamily: 'var(--chatbot-font-body)',
+              fontSize: 'var(--chatbot-text-sm)',
+              fontWeight: 'var(--chatbot-weight-semibold)',
+              color: 'var(--chatbot-brand-green)',
+              background: 'rgba(13, 148, 136, 0.05)',
+              border: '1px solid var(--chatbot-brand-green)',
+              borderRadius: 'var(--chatbot-radius-md)',
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+          >
+            All specialties{totalDoctors ? ` (${totalDoctors} ${totalDoctors === 1 ? 'dentist' : 'dentists'})` : ''}
+          </button>
+        )}
+        {specs.map((spec) => (
+          <button
+            key={spec.name}
+            onClick={() => onSelect(spec.name)}
             style={{
               padding: '10px 12px',
               fontFamily: 'var(--chatbot-font-body)',
@@ -210,10 +255,14 @@ function SpecializationsCard({ onSelect, consumed }) {
               e.currentTarget.style.background = 'var(--chatbot-bg-card)';
             }}
           >
-            {spec}
+            {spec.name}
+            <span style={{ display: 'block', fontSize: 'var(--chatbot-text-xs)', color: 'var(--chatbot-text-tertiary)', fontWeight: 400 }}>
+              {spec.doctorCount} {spec.doctorCount === 1 ? 'dentist' : 'dentists'}
+            </span>
           </button>
         ))}
       </div>
+      {onChangeCity && <div style={{ marginTop: '10px' }}><BackButton onClick={onChangeCity}>← Change city</BackButton></div>}
     </div>
   );
 }
@@ -238,7 +287,13 @@ function LoadingMessage({ text }) {
 }
 
 // Clinic Doctors Card - Shows doctors grouped by clinic
-function ClinicDoctorsCard({ clinics, onBookDoctor }) {
+function ClinicDoctorsCard({ clinics, onBookDoctor, onChangeSpecialty, onChangeCity, showActions }) {
+  const actions = showActions && (
+    <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '4px' }}>
+      <BackButton onClick={onChangeSpecialty}>← Change specialty</BackButton>
+      <BackButton onClick={onChangeCity}>Change city</BackButton>
+    </div>
+  );
   if (!clinics || clinics.length === 0) {
     return (
       <div style={{ padding: '40px 20px', textAlign: 'center' }}>
@@ -252,6 +307,9 @@ function ClinicDoctorsCard({ clinics, onBookDoctor }) {
         >
           No dentists found. Try a different specialty or city.
         </p>
+        <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', marginTop: '8px' }}>
+          {showActions && actions}
+        </div>
       </div>
     );
   }
@@ -267,7 +325,10 @@ function ClinicDoctorsCard({ clinics, onBookDoctor }) {
           marginBottom: '16px',
         }}
       >
-        Found {clinics.reduce((sum, c) => sum + (c.doctors?.length || 0), 0)} dentists
+        {(() => {
+          const n = clinics.reduce((sum, c) => sum + (c.doctors?.length || 0), 0);
+          return `Found ${n} ${n === 1 ? 'dentist' : 'dentists'}`;
+        })()}
       </h4>
 
       {clinics.map((clinic, clinicIdx) => (
@@ -374,7 +435,7 @@ function ClinicDoctorsCard({ clinics, onBookDoctor }) {
                       {doctor.name}
                     </h6>
 
-                    {doctor.specialization && (
+                    {(doctor.specializations?.length > 0 || doctor.specialization) && (
                       <p
                         style={{
                           fontFamily: 'var(--chatbot-font-body)',
@@ -383,7 +444,7 @@ function ClinicDoctorsCard({ clinics, onBookDoctor }) {
                           marginBottom: '4px',
                         }}
                       >
-                        {doctor.specialization}
+                        {doctor.specializations?.length ? doctor.specializations.join(', ') : doctor.specialization}
                       </p>
                     )}
 
@@ -429,6 +490,7 @@ function ClinicDoctorsCard({ clinics, onBookDoctor }) {
           </div>
         </div>
       ))}
+      {actions}
     </div>
   );
 }
@@ -472,8 +534,17 @@ export default function DoctorDiscoveryFlow({ onClose }) {
     handleLocationPermission,
     handleCitySelect,
     selectSpecialization,
+    changeSpecialty,
+    changeCity,
+    startOver,
     bookDoctor,
   } = useDoctorDiscovery();
+
+  // Keep the newest message in view as the conversation grows
+  const endRef = useRef(null);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages.length]);
 
   // Start discovery flow on mount
   useEffect(() => {
@@ -540,6 +611,8 @@ export default function DoctorDiscoveryFlow({ onClose }) {
               return (
                 <CityPickerCard
                   key={msg.id}
+                  cities={msg.cities}
+                  onBack={startOver}
                   onSelect={handleCitySelect}
                   consumed={msg.consumed}
                 />
@@ -549,6 +622,9 @@ export default function DoctorDiscoveryFlow({ onClose }) {
               return (
                 <SpecializationsCard
                   key={msg.id}
+                  specs={msg.specs}
+                  totalDoctors={msg.totalDoctors}
+                  onChangeCity={changeCity}
                   onSelect={selectSpecialization}
                   consumed={msg.consumed}
                 />
@@ -563,6 +639,9 @@ export default function DoctorDiscoveryFlow({ onClose }) {
                   key={msg.id}
                   clinics={msg.clinics}
                   onBookDoctor={bookDoctor}
+                  onChangeSpecialty={changeSpecialty}
+                  onChangeCity={changeCity}
+                  showActions={!msg.superseded}
                 />
               );
 
@@ -591,6 +670,7 @@ export default function DoctorDiscoveryFlow({ onClose }) {
               return null;
           }
         })}
+        <div ref={endRef} />
       </div>
     </div>
   );

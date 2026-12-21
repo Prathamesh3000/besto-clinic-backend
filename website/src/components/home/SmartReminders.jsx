@@ -55,7 +55,7 @@ function PatientReminders() {
               <div>
                 <h3 className="text-lg font-bold text-neutral-900 mb-1">Smart Appointment Reminders</h3>
                 <p className="text-sm text-neutral-900/60 leading-relaxed">
-                  Get notified before every appointment — 24 hours, 2 hours, or 30 minutes before. Never miss a visit with SMS and push notifications.
+                  Get notified before every appointment — 24 hours, 2 hours, or 30 minutes before. Never miss a visit with app notifications.
                 </p>
               </div>
             </motion.div>
@@ -159,7 +159,7 @@ const clinicFeatures = [
   {
     icon: Bell,
     title: 'Automated Appointment Reminders',
-    description: 'Configurable SMS & push notifications before every appointment — 24 hours, 2 hours, or custom intervals. Reduce no-shows by up to 40%.',
+    description: 'Automatic app notifications before every appointment — 24 hours, 2 hours, or custom intervals. Fewer missed visits.',
     color: 'bg-primary-50/60 text-primary-600',
   },
   {
@@ -171,7 +171,7 @@ const clinicFeatures = [
   {
     icon: MessageSquare,
     title: 'Multi-Channel Delivery',
-    description: 'Reach patients via SMS, push notifications, and in-app alerts. Smart fallback ensures every reminder gets through.',
+    description: 'Reach patients with app notifications and in-app alerts, so every reminder gets seen.',
     color: 'bg-blue-50/80 text-blue-600',
   },
 ];
@@ -270,7 +270,7 @@ function ClinicReminders() {
             <div className="text-center">
               <div className="w-10 h-10 mx-auto rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-extrabold text-sm mb-3">3</div>
               <p className="text-sm font-semibold text-neutral-900">Patient gets notified</p>
-              <p className="text-xs text-neutral-900/50 mt-1">SMS, push, or in-app — multi-channel delivery ensures nothing is missed</p>
+              <p className="text-xs text-neutral-900/50 mt-1">App notifications and in-app alerts — so nothing is missed</p>
             </div>
           </div>
         </motion.div>

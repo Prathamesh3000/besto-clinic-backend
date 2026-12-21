@@ -4,33 +4,7 @@
  */
 
 import { useReducer, useRef } from 'react';
-import { fetchFeaturedDoctors } from '../../../api/publicApi';
-
-// City coordinates for fallback selection
-export const CITY_COORDS = {
-  'Mumbai': { lat: 19.0760, lon: 72.8777 },
-  'Pune': { lat: 18.5204, lon: 73.8567 },
-  'Bangalore': { lat: 12.9716, lon: 77.5946 },
-  'Delhi': { lat: 28.7041, lon: 77.1025 },
-  'Hyderabad': { lat: 17.3850, lon: 78.4867 },
-  'Chennai': { lat: 13.0827, lon: 80.2707 },
-  'Kolkata': { lat: 22.5726, lon: 88.3639 },
-  'Ahmedabad': { lat: 23.0225, lon: 72.5714 },
-  'Jaipur': { lat: 26.9124, lon: 75.7873 },
-  'Lucknow': { lat: 26.8467, lon: 80.9462 },
-};
-
-// Dental specializations
-export const DENTAL_SPECIALIZATIONS = [
-  'General Dentistry',
-  'Periodontics',
-  'Orthodontics',
-  'Endodontics',
-  'Oral Surgery',
-  'Pediatric Dentistry',
-  'Prosthodontics',
-  'Cosmetic Dentistry',
-];
+import { fetchFeaturedDoctors, fetchDoctorFacets } from '../../../api/publicApi';
 
 // Initial state
 const initialState = {
@@ -88,6 +62,8 @@ function doctorDiscoveryReducer(state, action) {
           id: Date.now() + 1,
           sender: 'bot',
           type: 'bot_specializations',
+          specs: action.specs,
+          totalDoctors: action.totalDoctors,
           timestamp: new Date(),
         }),
       };
@@ -107,12 +83,15 @@ function doctorDiscoveryReducer(state, action) {
     case 'CHOOSE_CITY':
       return {
         ...state,
-        messages: state.messages.map((msg) =>
-          msg.type === 'bot_location_card' ? { ...msg, consumed: true } : msg
-        ).concat({
+        messages: state.messages.map((msg) => (
+          ['bot_location_card', 'bot_specializations', 'bot_city_picker'].includes(msg.type)
+            ? { ...msg, consumed: true, superseded: true }
+            : (msg.type === 'bot_clinic_doctors' ? { ...msg, superseded: true } : msg)
+        )).concat({
           id: Date.now(),
           sender: 'bot',
           type: 'bot_city_picker',
+          cities: action.cities,
           text: 'Please select your city:',
           timestamp: new Date(),
         }),
@@ -133,6 +112,8 @@ function doctorDiscoveryReducer(state, action) {
           id: Date.now() + 1,
           sender: 'bot',
           type: 'bot_specializations',
+          specs: action.specs,
+          totalDoctors: action.totalDoctors,
           text: `Great! What type of dentist are you looking for in ${action.cityName}?`,
           timestamp: new Date(),
         }),
@@ -147,13 +128,15 @@ function doctorDiscoveryReducer(state, action) {
         ).concat({
           id: Date.now(),
           sender: 'user',
-          text: action.spec,
+          text: action.spec || 'All specialties',
           timestamp: new Date(),
         }, {
           id: Date.now() + 1,
           sender: 'bot',
           type: 'bot_doctors_loading',
-          text: `Searching for ${action.spec} specialists near ${action.cityName || 'you'}...`,
+          text: action.spec
+            ? `Searching for ${action.spec} specialists near ${action.cityName || 'you'}...`
+            : `Finding dentists near ${action.cityName || 'you'}...`,
           timestamp: new Date(),
         }),
       };
@@ -161,7 +144,9 @@ function doctorDiscoveryReducer(state, action) {
     case 'DOCTORS_LOADED':
       return {
         ...state,
-        messages: state.messages.filter((m) => m.type !== 'bot_doctors_loading').concat({
+        messages: state.messages.filter((m) => m.type !== 'bot_doctors_loading')
+          .map((m) => (m.type === 'bot_clinic_doctors' ? { ...m, superseded: true } : m))
+          .concat({
           id: Date.now(),
           sender: 'bot',
           type: 'bot_clinic_doctors',
@@ -178,7 +163,42 @@ function doctorDiscoveryReducer(state, action) {
           id: Date.now(),
           sender: 'bot',
           type: 'bot_error',
-          text: 'Sorry, unable to load doctors at the moment. Please try again.',
+          text: action.text || 'Sorry, unable to load doctors at the moment. Please try again.',
+          timestamp: new Date(),
+        }),
+      };
+
+    // Go back: put the specialty list in front of the user again (history stays above).
+    case 'SHOW_SPECS':
+      return {
+        ...state,
+        messages: state.messages.map((msg) => (
+          msg.type === 'bot_specializations' || msg.type === 'bot_clinic_doctors'
+            ? { ...msg, consumed: msg.type === 'bot_specializations' ? true : msg.consumed, superseded: true }
+            : msg
+        )).concat({
+          id: Date.now(),
+          sender: 'bot',
+          type: 'bot_specializations',
+          specs: action.specs,
+          totalDoctors: action.totalDoctors,
+          text: `What type of dentist are you looking for${action.cityName ? ` in ${action.cityName}` : ''}?`,
+          timestamp: new Date(),
+        }),
+      };
+
+    // Go back: close any open choice cards and show the first question again.
+    case 'RESTART_LOCATION':
+      return {
+        ...state,
+        messages: state.messages.map((msg) => (
+          ['bot_city_picker', 'bot_specializations', 'bot_location_card'].includes(msg.type)
+            ? { ...msg, consumed: true, superseded: true }
+            : msg
+        )).concat({
+          id: Date.now(),
+          sender: 'bot',
+          type: 'bot_location_card',
           timestamp: new Date(),
         }),
       };
@@ -213,9 +233,8 @@ async function getUserLocation() {
 
 /**
  * Beyond this, "nearest city" stops being a useful description of where the
- * user is. CITY_COORDS only holds 10 metros, so someone in a smaller town was
- * previously snapped to whichever metro happened to be closest — which is why
- * users well outside Pune were told "You're in Pune".
+ * user is. Someone in a smaller town would otherwise be snapped to whichever
+ * listed city happened to be closest and told "You're in Pune".
  */
 const MAX_CITY_SNAP_KM = 100;
 
@@ -232,26 +251,48 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 }
 
 /**
- * Nearest known city to the given coordinates.
- * @returns {{ city: string|null, distanceKm: number }} city is null when the
- *          closest metro is too far away to describe the user's location.
+ * Nearest city that actually has listed doctors (and a stored position).
+ * @returns {{ city: object|null, distanceKm: number }} city is null when the
+ *          closest one is too far away to describe the user's location.
  */
-function findNearestCity(lat, lon) {
-  let nearestCity = null;
+function findNearestCity(cities, lat, lon) {
+  let nearest = null;
   let minDistance = Infinity;
 
-  Object.entries(CITY_COORDS).forEach(([city, coords]) => {
-    const distance = haversineKm(lat, lon, coords.lat, coords.lon);
+  cities.forEach((c) => {
+    if (c.lat == null || c.lon == null) return;
+    const distance = haversineKm(lat, lon, c.lat, c.lon);
     if (distance < minDistance) {
       minDistance = distance;
-      nearestCity = city;
+      nearest = c;
     }
   });
 
   return {
-    city: minDistance <= MAX_CITY_SNAP_KM ? nearestCity : null,
+    city: minDistance <= MAX_CITY_SNAP_KM ? nearest : null,
     distanceKm: minDistance,
   };
+}
+
+/** Group a flat doctor list into the clinic buckets the cards expect. */
+function groupByClinic(items) {
+  const order = [];
+  const byClinic = {};
+  items.forEach((d) => {
+    if (!byClinic[d.clinicSlug]) {
+      byClinic[d.clinicSlug] = {
+        clinicName: d.clinicName,
+        clinicSlug: d.clinicSlug,
+        clinicCity: d.clinicCity,
+        clinicLogo: d.clinicLogo || '',
+        distanceKm: null,
+        doctors: [],
+      };
+      order.push(d.clinicSlug);
+    }
+    byClinic[d.clinicSlug].doctors.push(d);
+  });
+  return order.map((slug) => byClinic[slug]);
 }
 
 export default function useDoctorDiscovery() {
@@ -259,12 +300,50 @@ export default function useDoctorDiscovery() {
   const locationRef = useRef(null);
   const detectedCityRef = useRef(null);
   const initializedRef = useRef(false);
+  const citiesRef = useRef([]);
+
+  // Cities and specialties come from the doctors actually listed in the app.
+  const loadCities = async () => {
+    const res = await fetchDoctorFacets();
+    citiesRef.current = res.data?.cities || [];
+    return citiesRef.current;
+  };
+
+  const loadSpecs = async (cityName) => {
+    const res = await fetchDoctorFacets(cityName);
+    return res.data?.specializations || [];
+  };
 
   // Initialize flow - show location card (only once)
   const startDiscovery = () => {
     if (initializedRef.current) return;
     initializedRef.current = true;
     dispatch({ type: 'SHOW_LOCATION_CARD' });
+    loadCities().catch(() => {});
+  };
+
+  const showCityPicker = async () => {
+    try {
+      const cities = citiesRef.current.length ? citiesRef.current : await loadCities();
+      if (!cities.length) {
+        dispatch({ type: 'DOCTORS_LOAD_FAILED', text: 'No dentists are listed yet. Please check back soon.' });
+        return;
+      }
+      dispatch({ type: 'CHOOSE_CITY', cities });
+    } catch (error) {
+      console.error('Loading cities failed:', error);
+      dispatch({ type: 'DOCTORS_LOAD_FAILED' });
+    }
+  };
+
+  const showSpecialties = async (city, actionType) => {
+    try {
+      const specs = await loadSpecs(city.city);
+      dispatch({ type: actionType, cityName: city.city, specs, totalDoctors: city.doctorCount });
+    } catch (error) {
+      console.error('Loading specialties failed:', error);
+      dispatch({ type: 'DOCTORS_LOAD_FAILED' });
+    }
   };
 
   // Handle location permission response
@@ -276,43 +355,44 @@ export default function useDoctorDiscovery() {
         const loc = await getUserLocation();
         locationRef.current = loc;
 
-        const { city } = findNearestCity(loc.lat, loc.lon);
+        const cities = citiesRef.current.length ? citiesRef.current : await loadCities();
+        const { city } = findNearestCity(cities, loc.lat, loc.lon);
         if (!city) {
-          // Too far from any city we know about — ask rather than guess wrong.
+          // None of our cities is close enough — ask rather than guess wrong.
           dispatch({ type: 'LOCATION_FAILED' });
-          setTimeout(() => dispatch({ type: 'CHOOSE_CITY' }), 1200);
+          setTimeout(() => showCityPicker(), 1200);
           return;
         }
-        detectedCityRef.current = city;
+        detectedCityRef.current = city.city;
 
-        dispatch({ type: 'LOCATION_DETECTED', cityName: city });
+        await showSpecialties(city, 'LOCATION_DETECTED');
       } catch (error) {
         console.error('Location detection failed:', error);
         dispatch({ type: 'LOCATION_FAILED' });
         // Auto-show city picker after failure
-        setTimeout(() => {
-          dispatch({ type: 'CHOOSE_CITY' });
-        }, 1500);
+        setTimeout(() => showCityPicker(), 1500);
       }
     } else {
       // User denied location - show city picker
-      dispatch({ type: 'CHOOSE_CITY' });
+      showCityPicker();
     }
   };
 
   // Handle manual city selection
-  const handleCitySelect = (cityName) => {
-    detectedCityRef.current = cityName;
-    locationRef.current = CITY_COORDS[cityName];
-    dispatch({ type: 'CITY_SELECTED', cityName });
+  const handleCitySelect = (city) => {
+    detectedCityRef.current = city.city;
+    locationRef.current = city.lat != null && city.lon != null ? { lat: city.lat, lon: city.lon } : null;
+    showSpecialties(city, 'CITY_SELECTED');
   };
 
-  // Handle specialty selection
+  // Handle specialty selection (spec = null means every specialty)
   const selectSpecialization = async (spec) => {
     dispatch({ type: 'SPEC_CLICKED', spec, cityName: detectedCityRef.current });
 
     try {
-      const params = { specialization: spec, limit: 20 };
+      const params = { limit: 50 };
+      if (spec) params.specialization = spec;
+      if (detectedCityRef.current) params.city = detectedCityRef.current;
 
       // Add location params if available
       if (locationRef.current) {
@@ -321,13 +401,38 @@ export default function useDoctorDiscovery() {
       }
 
       const res = await fetchFeaturedDoctors(params);
-      const clinics = res.data || [];
+      const data = res.data || [];
+      // Geo and specialty searches come back grouped by clinic; a plain city listing is flat.
+      const clinics = data.length && !data[0].doctors ? groupByClinic(data) : data;
 
       dispatch({ type: 'DOCTORS_LOADED', clinics, spec });
     } catch (error) {
       console.error('Doctor search failed:', error);
       dispatch({ type: 'DOCTORS_LOAD_FAILED' });
     }
+  };
+
+  // Back: show the specialties for the current city again.
+  const changeSpecialty = async () => {
+    const cityName = detectedCityRef.current;
+    const city = citiesRef.current.find((c) => c.city === cityName);
+    try {
+      const specs = await loadSpecs(cityName);
+      dispatch({ type: 'SHOW_SPECS', specs, cityName, totalDoctors: city?.doctorCount });
+    } catch (error) {
+      console.error('Loading specialties failed:', error);
+      dispatch({ type: 'DOCTORS_LOAD_FAILED' });
+    }
+  };
+
+  // Back: choose a different city.
+  const changeCity = () => showCityPicker();
+
+  // Back to the very first question (location or city).
+  const startOver = () => {
+    detectedCityRef.current = null;
+    locationRef.current = null;
+    dispatch({ type: 'RESTART_LOCATION' });
   };
 
   // Handle doctor selection - navigate to doctor profile page
@@ -346,6 +451,9 @@ export default function useDoctorDiscovery() {
     handleLocationPermission,
     handleCitySelect,
     selectSpecialization,
+    changeSpecialty,
+    changeCity,
+    startOver,
     bookDoctor,
   };
 }

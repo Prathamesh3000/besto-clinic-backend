@@ -6,13 +6,11 @@
 
 /** Human-readable labels for boolean features (used for excluded list) */
 const BOOLEAN_FEATURE_LABELS = {
-  smsEnabled: 'SMS Notifications',
   teleHealthEnabled: 'Telemedicine',
   customBranding: 'Custom Branding',
   apiAccess: 'API Access',
   prioritySupport: 'Priority Support',
   advancedReports: 'Advanced Analytics',
-  whiteLabeling: 'White-Labeling',
   jobPortalEnabled: 'Job Portal',
 };
 
@@ -44,6 +42,7 @@ export function transformPlan(plan) {
     slug: plan.slug,
     description: plan.description,
     monthlyPrice: plan.pricing?.monthly || 0,
+    yearlyPrice: yearly,
     annualPrice: yearly > 0 ? Math.round(yearly / 12) : 0,
     badge: plan.badge || null,
     highlights: plan.highlights || [],
@@ -81,7 +80,6 @@ const formatDoctors = (v) => (v === 1 ? '1' : `Up to ${v}`);
 const formatStaff = (v) => String(v);
 const formatBranches = (v) => (v === 1 ? '1' : `Up to ${v}`);
 const formatStorage = (v) => (v >= 1024 ? `${Math.round(v / 1024)} GB` : `${v} MB`);
-const formatSms = (v) => (v === 0 ? false : v.toLocaleString('en-IN'));
 
 /**
  * Comparison table section definitions.
@@ -96,18 +94,15 @@ const COMPARISON_SECTIONS = [
       { key: 'maxStaff', label: 'Staff Members', format: formatStaff },
       { key: 'maxBranches', label: 'Branches', format: formatBranches },
       { key: 'maxStorageMB', label: 'Storage', format: formatStorage },
-      { key: 'maxSmsPerMonth', label: 'SMS / month', format: formatSms },
     ],
   },
   {
     category: 'Features',
     rows: [
-      { key: 'smsEnabled', label: 'SMS Notifications' },
       { key: 'teleHealthEnabled', label: 'Telemedicine' },
       { key: 'customBranding', label: 'Custom Branding' },
       { key: 'advancedReports', label: 'Advanced Analytics' },
       { key: 'apiAccess', label: 'API Access' },
-      { key: 'whiteLabeling', label: 'White-Labeling' },
       { key: 'jobPortalEnabled', label: 'Job Portal' },
     ],
   },

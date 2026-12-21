@@ -14,6 +14,7 @@ const {
   createGatewayOrderSchema,
   verifyGatewayPaymentSchema,
   refundPaymentSchema,
+  rejectPendingSchema,
   paymentIdParamSchema,
   invoiceIdParamSchema,
 } = require('./payment.validator');
@@ -49,6 +50,21 @@ router.post(
   authorize(PERMISSIONS.PAYMENT_CREATE),
   validate(verifyGatewayPaymentSchema),
   asyncHandler(ctrl.verifyPayment),
+);
+
+router.post(
+  '/:id/confirm',
+  validate(paymentIdParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.PAYMENT_CREATE),
+  asyncHandler(ctrl.confirmPending),
+);
+
+router.post(
+  '/:id/reject',
+  validate(paymentIdParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.PAYMENT_CREATE),
+  validate(rejectPendingSchema),
+  asyncHandler(ctrl.rejectPending),
 );
 
 router.post(

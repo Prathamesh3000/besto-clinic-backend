@@ -86,4 +86,66 @@ async function queueDoctorAppointmentEmail({
   }
 }
 
-module.exports = { queueDoctorAppointmentEmail };
+/**
+ * Email the patient that their appointment request was confirmed or declined. Goes to the email
+ * on the patient record (falling back to their login's email), sent from the clinic's approved
+ * sender. Queued and never throws.
+ *
+ * @param {object} opts
+ * @param {string} opts.tenantSlug
+ * @param {*}      opts.appointmentId
+ * @param {'confirmed'|'cancelled'} opts.event
+ * @param {string} [opts.cancelReason]
+ */
+async function queuePatientAppointmentEmail({ tenantSlug, appointmentId, event = 'confirmed', cancelReason }) {
+  try {
+    const hasSender = await require('../../models/platform/ClinicEmailConfig')
+      .exists({ clinicSlug: tenantSlug, status: 'approved' });
+    if (!hasSender) {
+      logger.info('Clinic %s has no approved sender email - patient %s email skipped', tenantSlug, event);
+      return { queued: false, reason: 'no_approved_sender' };
+    }
+    const conn = await getTenantConnection(tenantSlug);
+    const appointment = await conn.model('Appointment').findById(appointmentId)
+      .select('doctor patient branch scheduledAt duration type').lean();
+    if (!appointment) return { queued: false, reason: 'appointment_not_found' };
+
+    const patient = await conn.model('Patient').findById(appointment.patient).select('name email user').lean();
+    let email = patient && typeof patient.email === 'string' ? patient.email.trim() : '';
+    if (!email && patient && patient.user) {
+      const u = await conn.model('User').findById(patient.user).select('email').lean();
+      email = u && typeof u.email === 'string' ? u.email.trim() : '';
+    }
+    if (!email) return { queued: false, reason: 'patient_has_no_email' };
+
+    const [doctor, branch, clinic] = await Promise.all([
+      conn.model('User').findById(appointment.doctor).select('name').lean(),
+      appointment.branch ? conn.model('Branch').findById(appointment.branch).select('name').lean() : null,
+      require('../../models/platform/Clinic').findOne({ slug: tenantSlug }).select('name').lean(),
+    ]);
+
+    const { emailQueue } = require('../../jobs/queues');
+    await emailQueue.add('send-email', {
+      type: 'patient-appointment',
+      payload: {
+        tenantSlug,
+        event,
+        email,
+        patientName: patient.name,
+        clinicName: clinic && clinic.name,
+        doctorName: doctor && doctor.name,
+        appointmentType: appointment.type,
+        scheduledAt: appointment.scheduledAt,
+        duration: appointment.duration,
+        branchName: branch && branch.name,
+        cancelReason,
+      },
+    });
+    return { queued: true };
+  } catch (err) {
+    logger.error('Failed to queue patient appointment email (%s) for appointment %s: %s', event, appointmentId, err.message);
+    return { queued: false, reason: 'error' };
+  }
+}
+
+module.exports = { queueDoctorAppointmentEmail, queuePatientAppointmentEmail };

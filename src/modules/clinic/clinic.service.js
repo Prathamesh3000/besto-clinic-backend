@@ -2,6 +2,8 @@
 
 const ApiError = require('../../utils/ApiError');
 const Clinic = require('../../models/platform/Clinic');
+const FeaturedDoctor = require('../../models/platform/FeaturedDoctor');
+const { geocodeAddress, hasCoordinates } = require('../../utils/geocode');
 const { uploadFile } = require('../../services/storage.service');
 
 /**
@@ -18,6 +20,7 @@ async function getClinicSettings(slug) {
  */
 async function updateClinicSettings(slug, data) {
   const update = {};
+  let coords = null; // { lat, lon } to store
 
   // Whitelist: only allow safe cosmetic/contact fields
   const ALLOWED_FIELDS = ['name', 'email', 'phone', 'logo', 'website'];
@@ -34,6 +37,23 @@ async function updateClinicSettings(slug, data) {
     }
   }
 
+  if (data.location) {
+    coords = { lat: data.location.latitude, lon: data.location.longitude };
+  } else if (data.address) {
+    // Address changed without explicit coordinates: if the clinic has none yet, look
+    // them up from the (merged) address so "near me" search can find it.
+    const before = await Clinic.findOne({ slug, isActive: true }).select('address location').lean();
+    if (before && !hasCoordinates(before.location)) {
+      const merged = { ...(before.address || {}), ...data.address };
+      const found = await geocodeAddress(merged);
+      if (found) coords = found;
+    }
+  }
+  if (coords) {
+    update['location.type'] = 'Point';
+    update['location.coordinates'] = [coords.lon, coords.lat]; // GeoJSON: [longitude, latitude]
+  }
+
   // SECURITY: Do NOT allow tenants to update features/usage/subscription/plan
   // Those fields are managed exclusively by the platform admin
 
@@ -44,6 +64,17 @@ async function updateClinicSettings(slug, data) {
   );
 
   if (!clinic) throw ApiError.notFound('Clinic not found');
+
+  // The public doctor directory keeps its own copy of the clinic's location and city
+  // (that is what "near me" search runs on), so keep it in step.
+  if (coords || data.address?.city !== undefined) {
+    const sync = {};
+    if (hasCoordinates(clinic.location)) sync.location = clinic.location;
+    if (data.address?.city !== undefined) sync.clinicCity = clinic.address?.city || '';
+    if (Object.keys(sync).length) {
+      await FeaturedDoctor.updateMany({ clinicId: clinic._id }, { $set: sync });
+    }
+  }
   return clinic;
 }
 

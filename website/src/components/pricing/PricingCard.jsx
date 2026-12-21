@@ -3,7 +3,8 @@ import { Check, X, Sparkles } from 'lucide-react';
 import Btn from '../common/Btn';
 
 export default function PricingCard({ plan, annual, index = 0 }) {
-  const price = annual ? plan.annualPrice : plan.monthlyPrice;
+  // Annual billing shows the real yearly charge, with the monthly equivalent underneath.
+  const price = annual ? plan.yearlyPrice : plan.monthlyPrice;
   const isFree = plan.monthlyPrice === 0;
   const isEnterprise = plan.tier >= 30;
   const hasBadge = !!plan.badge;
@@ -70,9 +71,10 @@ export default function PricingCard({ plan, annual, index = 0 }) {
                 </motion.span>
               </div>
               <p className="text-sm mt-1 text-neutral-900/50">
-                {isEnterprise
-                  ? 'per month — contact for custom pricing'
-                  : `per month${annual ? ', billed annually' : ''}`}
+                {annual
+                  ? `per year (about ₹${plan.annualPrice?.toLocaleString('en-IN')} a month)`
+                  : 'per month'}
+                {isEnterprise ? ' — contact for custom pricing' : ''}
               </p>
             </div>
           )}

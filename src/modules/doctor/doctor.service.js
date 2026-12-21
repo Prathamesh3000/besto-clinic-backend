@@ -86,6 +86,12 @@ async function createDoctor(data, tenantSlug) {
     // Sync to UserDirectory so email-first login flow can find this user
     syncUserDirectory(data.email, tenantSlug, doctor._id.toString(), 'doctor').catch(() => {});
 
+    // Every active doctor is listed on the public Browse page. A clinic admin can still
+    // remove one afterwards (un-feature), which this does not undo.
+    require('../featuredDoctor/featuredDoctor.service')
+      .toggleFeature(doctor._id, true, tenantSlug)
+      .catch((e) => require('../../utils/logger').error('Auto-list doctor %s/%s failed: %s', tenantSlug, doctor._id, e.message));
+
     return doctor;
   } catch (err) {
     // Rollback on any creation failure

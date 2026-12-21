@@ -24,7 +24,7 @@ const ContactSchema = new mongoose.Schema(
             required: [true, "Message is required"],
             trim: true,
         },
-        // Product-owner inbox state — set when an admin opens the message.
+        // Product-owner inbox state ï¿½ set when an admin opens the message.
         isRead: {
             type: Boolean,
             default: false,

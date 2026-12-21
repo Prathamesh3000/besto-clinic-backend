@@ -80,6 +80,7 @@ import BranchMonitor from './tenant/pages/BranchMonitor';
 import ClinicQRCode from './tenant/pages/QRCode';
 import ClinicSettings from './tenant/pages/ClinicSettings';
 import BookingPolicySettings from './tenant/pages/BookingPolicySettings';
+import PaymentSettings from './tenant/pages/PaymentSettings';
 import EmailSettings from './tenant/pages/EmailSettings';
 import PatientFormBuilder from './tenant/pages/PatientFormBuilder';
 import NewPatient from './tenant/pages/NewPatient';
@@ -154,6 +155,7 @@ import { PatientAuthProvider } from './patient/PatientAuthContext';
 
 /* Public Career Portal */
 import Careers from './pages/Careers';
+import LegalPolicy from './pages/LegalPolicy';
 import JobDetail from './pages/JobDetail';
 
 const ROLE_DASHBOARDS = {
@@ -188,6 +190,7 @@ export default function App() {
           <Route path="pricing" element={<Pricing />} />
           <Route path="about" element={<AboutUs />} />
           <Route path="contact" element={<Contact />} />
+          <Route path="privacy-policy" element={<LegalPolicy />} />
           <Route path="blog" element={<Blog />} />
           <Route path="blog/:slug" element={<BlogPost />} />
           {/* Career Portal — public job board */}
@@ -321,6 +324,7 @@ export default function App() {
             <Route path="qr-code" element={<ClinicQRCode />} />
             <Route path="settings" element={<PermissionRoute requiredPermissions={['clinic:update']}><ClinicSettings /></PermissionRoute>} />
             <Route path="email-settings" element={<PermissionRoute requiredPermissions={['clinic:update']}><EmailSettings /></PermissionRoute>} />
+            <Route path="payment-settings" element={<PermissionRoute requiredPermissions={['clinic:update']}><PaymentSettings /></PermissionRoute>} />
             <Route path="booking-policy" element={<PermissionRoute requiredPermissions={['clinic:update']}><BookingPolicySettings /></PermissionRoute>} />
             <Route path="patient-form" element={<PermissionRoute requiredPermissions={['clinic:update']}><PatientFormBuilder /></PermissionRoute>} />
             <Route path="new-patient" element={<PermissionRoute requiredPermissions={['patient:create']}><NewPatient /></PermissionRoute>} />

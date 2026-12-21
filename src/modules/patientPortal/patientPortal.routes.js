@@ -20,12 +20,14 @@ const {
   uploadInsuranceSchema,
   reviewSchema,
   paymentParamSchema,
+  submitUpiPaymentSchema,
   listQuerySchema,
   updateProfileSchema,
   confirmAttendanceSchema,
   verifyPaymentSchema,
   verifyInvoicePaymentSchema,
   createDependentSchema,
+  becomeGuardianSchema,
   updateDependentSchema,
   detachDependentSchema,
   dependentIdParamSchema,
@@ -116,6 +118,12 @@ router.put('/appointments/:id/cancel',
   asyncHandler(ctrl.cancelAppointment),
 );
 
+router.delete('/appointments/:id',
+  validate(idParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.APPOINTMENT_CANCEL_OWN),
+  asyncHandler(ctrl.deleteAppointmentRequest),
+);
+
 router.put('/appointments/:id/reschedule',
   validate(idParamSchema, { source: 'params' }),
   authorize(PERMISSIONS.APPOINTMENT_CANCEL_OWN),
@@ -136,6 +144,12 @@ router.put('/appointments/:id/check-in',
   validate(idParamSchema, { source: 'params' }),
   authorize(PERMISSIONS.APPOINTMENT_READ_OWN),
   asyncHandler(ctrl.checkIn),
+);
+
+router.get('/queue-board/:appointmentId',
+  validate(appointmentIdParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.QUEUE_READ),
+  asyncHandler(ctrl.getQueueBoard),
 );
 
 router.get('/queue-position/:appointmentId',
@@ -247,6 +261,19 @@ router.post('/payments/verify',
   asyncHandler(ctrl.verifyInvoicePayment),
 );
 
+router.get('/payments/:invoiceId/payment-info',
+  validate(paymentParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.INVOICE_READ_OWN),
+  asyncHandler(ctrl.getPaymentInfo),
+);
+
+router.post('/payments/:invoiceId/submit-upi',
+  validate(paymentParamSchema, { source: 'params' }),
+  authorize(PERMISSIONS.INVOICE_READ_OWN),
+  validate(submitUpiPaymentSchema),
+  asyncHandler(ctrl.submitUpiPayment),
+);
+
 router.post('/payments/:invoiceId/pay',
   validate(paymentParamSchema, { source: 'params' }),
   authorize(PERMISSIONS.INVOICE_READ_OWN),
@@ -337,6 +364,12 @@ router.get('/invoices/:invoiceId/pdf',
 );
 
 // ── Dependent Management (Guardian only) ──────────────────────────
+// Any patient/guardian account may opt in to guardian status
+router.post('/become-guardian',
+  validate(becomeGuardianSchema),
+  asyncHandler(ctrl.becomeGuardian),
+);
+
 router.get('/dependents',
   requireRole('guardian'),
   authorize(PERMISSIONS.DEPENDENT_READ),

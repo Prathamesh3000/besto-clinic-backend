@@ -61,6 +61,9 @@ function createAppointmentReminderWorker() {
         return;
       }
 
+      // Guard: a still-pending request is not a real booking yet
+      if (appointment.status === APPOINTMENT_STATUS.REQUESTED) return;
+
       // Guard: skip if appointment is in a terminal state
       if ([APPOINTMENT_STATUS.CANCELLED, APPOINTMENT_STATUS.COMPLETED, APPOINTMENT_STATUS.NO_SHOW].includes(appointment.status)) {
         return;

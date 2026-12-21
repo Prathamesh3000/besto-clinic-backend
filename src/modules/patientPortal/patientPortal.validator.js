@@ -107,6 +107,12 @@ const paymentParamSchema = Joi.object({
   invoiceId: objectId.required(),
 });
 
+const submitUpiPaymentSchema = Joi.object({
+  reference: Joi.string().trim().pattern(/^[A-Za-z0-9]{8,30}$/).required()
+    .messages({ 'string.pattern.base': 'Enter the UTR / transaction ID from your UPI app (8 to 30 letters or digits)' }),
+  patientId: objectId,
+});
+
 const listQuerySchema = Joi.object({
   page: Joi.number().integer().min(1),
   limit: Joi.number().integer().min(1).max(100),
@@ -175,6 +181,12 @@ const createDependentSchema = Joi.object({
   }),
 });
 
+const becomeGuardianSchema = Joi.object({
+  consentAccepted: Joi.boolean().valid(true).required().messages({
+    'any.only': 'You must accept the guardian agreement',
+  }),
+});
+
 const updateDependentSchema = Joi.object({
   firstName: Joi.string().trim().min(1).max(100),
   lastName: Joi.string().trim().min(1).max(100),
@@ -222,12 +234,14 @@ module.exports = {
   uploadInsuranceSchema,
   reviewSchema,
   paymentParamSchema,
+  submitUpiPaymentSchema,
   listQuerySchema,
   updateProfileSchema,
   confirmAttendanceSchema,
   verifyPaymentSchema,
   verifyInvoicePaymentSchema,
   createDependentSchema,
+  becomeGuardianSchema,
   updateDependentSchema,
   detachDependentSchema,
   dependentIdParamSchema,

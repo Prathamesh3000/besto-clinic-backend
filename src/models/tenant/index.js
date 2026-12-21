@@ -47,6 +47,8 @@ module.exports = {
   // ── Inventory Management ────────────────────────
   InventoryItem:         require('./InventoryItem'),
   InventoryTransaction:  require('./InventoryTransaction'),
+  ProcedureTemplate:     require('./ProcedureTemplate'),
+  MaterialReservation:   require('./MaterialReservation'),
 
   // ── Vendor & Purchase Orders ──────────────────
   Vendor:                require('./Vendor'),
@@ -63,6 +65,7 @@ module.exports = {
   // ── Clinic Operations ─────────────────────────
   ClinicHoliday:          require('./ClinicHoliday'),
   ClinicBookingPolicy:    require('./ClinicBookingPolicy'),
+  ClinicPaymentSettings:  require('./ClinicPaymentSettings'),
 
   // ── New Patient Registration form ─────────────
   PatientFormConfig:      require('./PatientFormConfig'),

@@ -10,7 +10,7 @@
  */
 
 const ApiError = require('../utils/ApiError');
-const { verifyAccessToken, verifyPlatformToken } = require('../utils/tokenHelper');
+const { verifyAccessToken, verifyPlatformToken, verifyPlatformPatientToken } = require('../utils/tokenHelper');
 const { getRedis } = require('../config/redis');
 
 /**
@@ -67,6 +67,30 @@ function platformAuthenticate() {
   };
 }
 
+/**
+ * Platform-patient authentication (patient signed in to the platform, no clinic).
+ * Sets req.platformPatient = { id, email }.
+ */
+function platformPatientAuthenticate() {
+  return async (req, _res, next) => {
+    try {
+      const token = _extractToken(req);
+      const decoded = verifyPlatformPatientToken(token, 'access');
+
+      const redis = getRedis();
+      if (await redis.get(`auth:blacklist:${decoded.jti}`)) {
+        throw ApiError.unauthorized('Token has been revoked');
+      }
+
+      req.platformPatient = { id: decoded.platformPatientId, email: decoded.email };
+      next();
+    } catch (err) {
+      if (err instanceof ApiError) return next(err);
+      next(ApiError.unauthorized('Invalid or expired token'));
+    }
+  };
+}
+
 /** Extract Bearer token from Authorization header. */
 function _extractToken(req) {
   const authHeader = req.headers.authorization;
@@ -76,4 +100,4 @@ function _extractToken(req) {
   return authHeader.split(' ')[1];
 }
 
-module.exports = { authenticate, platformAuthenticate };
+module.exports = { authenticate, platformAuthenticate, platformPatientAuthenticate };

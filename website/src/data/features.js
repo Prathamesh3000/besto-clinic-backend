@@ -56,7 +56,7 @@ export const featureDetails = [
     description: 'Our intelligent scheduling system handles complex appointment workflows with ease. From single-chair practices to multi-location enterprises, manage your entire calendar from one unified interface.',
     benefits: [
       'Drag-and-drop calendar with color-coded appointments',
-      'Automated SMS & email reminders reduce no-shows by 40%',
+      'Automatic app reminders help reduce no-shows',
       'Online booking portal for patients',
       'Recurring appointment scheduling',
       'Waitlist management with auto-fill',
@@ -75,7 +75,7 @@ export const featureDetails = [
       'Average wait time analytics',
       'Priority-based queue management',
       'Patient self-check-in via mobile',
-      'SMS notifications when it\'s their turn',
+      'App notification when it\'s their turn',
       'Queue performance dashboards',
     ],
   },

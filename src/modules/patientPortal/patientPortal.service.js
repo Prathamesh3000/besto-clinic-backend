@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
+const logger = require('../../utils/logger');
 const { parsePagination } = require('../../utils/pagination');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { uploadFile } = require('../../services/storage.service');
@@ -192,6 +193,14 @@ async function listPatientAppointments(query, patientId, userId, tenantSlug) {
   return { items, total, page, limit };
 }
 
+/** True when the patient is currently in the clinic's queue for this appointment. */
+async function _isInQueue(conn, appointmentId) {
+  return !!(await conn.model('QueueEntry').exists({
+    appointment: appointmentId,
+    status: { $in: ['waiting', 'in_consultation'] },
+  }));
+}
+
 async function getAppointmentById(appointmentId, userId, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Patient = conn.model('Patient');
@@ -225,7 +234,9 @@ async function getAppointmentById(appointmentId, userId, tenantSlug) {
     metadata: { doctorName, appointmentType: appointment.type, scheduledAt: appointment.scheduledAt, status: appointment.status },
   });
 
-  return appointment;
+  const result = appointment.toObject ? appointment.toObject() : appointment;
+  result.inQueue = await _isInQueue(conn, appointment._id);
+  return result;
 }
 
 async function bookAppointment(data, patientId, userId, tenantSlug) {
@@ -255,6 +266,11 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
   const { validateBookingTime } = require('../../services/availability.service');
   await validateBookingTime(data.doctor, data.scheduledAt, duration, tenantSlug, data.branch);
 
+  // One appointment per patient, doctor and day: cancel the earlier one to book another.
+  await require('../../utils/sameDayAppointmentRule').assertNoSameDayAppointment(conn, {
+    patient: patient._id, doctor: data.doctor, scheduledAt,
+  });
+
   const conflict = await Appointment.findOne({
     doctor: data.doctor,
     status: { $nin: ['cancelled', 'no_show'] },
@@ -264,8 +280,10 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
     throw ApiError.conflict('Doctor has a conflicting appointment at this time');
   }
 
-  // Determine initial status based on clinic auto-confirm policy
-  const initialStatus = policy.autoConfirm ? 'confirmed' : 'requested';
+  // A patient booking is always a request: it stays pending until the doctor, the clinic admin
+  // (or reception, if the admin allows it) confirms or declines it. The clinic's autoConfirm
+  // setting does not apply to bookings made by patients.
+  const initialStatus = 'requested';
 
   const appointment = await Appointment.create({
     doctor: data.doctor,
@@ -319,29 +337,37 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
     metadata: { appointmentType: data.type, scheduledAt: data.scheduledAt, doctorId: String(data.doctor), branchId: data.branch ? String(data.branch) : null },
   });
 
+  const requestDate = formatClinicDateTime(data.scheduledAt);
   await notifyAndEmit({
     recipient: data.doctor,
-    title: 'New Appointment Booked',
-    message: `Patient ${patient.name} booked an appointment`,
+    title: 'New Appointment Request',
+    message: `${patient.name} requested an appointment on ${requestDate}. Please confirm or decline it.`,
     type: 'appointment',
-    metadata: { appointmentId: appointment._id },
+    metadata: { appointmentId: appointment._id, status: 'requested' },
   }, tenantSlug);
 
-  // Email the doctor once the booking is confirmed (queued; never blocks the booking).
-  // A "requested" booking is emailed later, when staff confirm it.
-  if (initialStatus === 'confirmed') {
-    await require('../appointment/appointmentEmail').queueDoctorAppointmentEmail({
-      tenantSlug, appointmentId: appointment._id, patientName: patient.name, event: 'confirmed',
+  // Reception / admins are told too, so a request never waits on one person.
+  try {
+    await require('../../utils/notifyFrontDesk').notifyFrontDesk(tenantSlug, {
+      title: 'New Appointment Request',
+      message: `${patient.name} requested an appointment on ${requestDate}.`,
+      type: 'appointment',
+      metadata: { appointmentId: appointment._id, status: 'requested' },
     });
+  } catch (_) { /* non-blocking */ }
+
+  // Tell the patient it was received and is waiting for the clinic.
+  if (patient.user) {
+    await notifyAndEmit({
+      recipient: patient.user,
+      title: 'Appointment Request Sent',
+      message: `Your request for ${requestDate} is waiting for the clinic to confirm. We will let you know.`,
+      type: 'appointment',
+      metadata: { appointmentId: appointment._id, status: 'requested' },
+    }, tenantSlug);
   }
 
-  // Schedule reminder (24h before appointment)
-  const { scheduleReminder } = require('../../utils/reminderScheduler');
-  const jobId = await scheduleReminder(appointment._id.toString(), tenantSlug, data.scheduledAt);
-  if (jobId) {
-    appointment.reminderJobId = jobId;
-    await appointment.save();
-  }
+  // Doctor email and reminders are sent when the clinic confirms the request (see appointment.service).
 
   // ── Create invoice + Razorpay order for immediate payment ──
   // If the client omits `consultationFee`, fall back to the doctor's configured
@@ -447,7 +473,7 @@ async function bookAppointment(data, patientId, userId, tenantSlug) {
   return result;
 }
 
-async function cancelAppointment(appointmentId, reason, patientId, userId, tenantSlug) {
+async function cancelAppointment(appointmentId, reason, patientId, userId, tenantSlug, options = {}) {
   const conn = await getTenantConnection(tenantSlug);
   const patient = await _resolvePatientAccess(userId, patientId, conn);
 
@@ -459,14 +485,15 @@ async function cancelAppointment(appointmentId, reason, patientId, userId, tenan
     throw ApiError.forbidden('Access denied to this patient record');
   }
 
-  const cancellable = ['requested', 'confirmed', 'checked_in'];
-  if (!cancellable.includes(appointment.status)) {
-    throw ApiError.badRequest('Appointment cannot be cancelled in its current status');
+  // Once the patient is checked in (in the queue) only the clinic can change the appointment.
+  const cancellable = ['requested', 'confirmed'];
+  if (!cancellable.includes(appointment.status) || await _isInQueue(conn, appointment._id)) {
+    throw ApiError.badRequest('You are already in the queue. Please call the reception or your doctor to change this appointment.');
   }
 
   // Enforce cancellation cutoff policy
   const policy = await resolveBookingPolicy(tenantSlug);
-  if (policy.cancellationCutoffMin != null && appointment.scheduledAt) {
+  if (!options.skipCutoff && policy.cancellationCutoffMin != null && appointment.scheduledAt) {
     const msUntilAppt = new Date(appointment.scheduledAt).getTime() - clinicNowFakeUtc().getTime();
     if (msUntilAppt < policy.cancellationCutoffMin * 60000) {
       const display = policy.cancellationCutoffMin >= 60
@@ -577,6 +604,29 @@ async function cancelAppointment(appointmentId, reason, patientId, userId, tenan
   return appointment;
 }
 
+/**
+ * Delete a booking request the patient made by mistake (a duplicate, the wrong time...).
+ * Only a request the clinic has not answered yet can be deleted; once it is confirmed the
+ * patient cancels it instead. The slot is freed straight away and the request disappears
+ * from the patient's list. The cancellation cut-off does not apply: nothing was agreed yet.
+ */
+async function deleteAppointmentRequest(appointmentId, patientId, userId, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const patient = await _resolvePatientAccess(userId, patientId, conn);
+  const Appointment = conn.model('Appointment');
+  const appointment = await Appointment.findById(appointmentId).select('patient status').lean();
+  if (!appointment) throw ApiError.notFound('Appointment not found');
+  if (String(appointment.patient) !== String(patient._id)) {
+    throw ApiError.forbidden('Access denied to this patient record');
+  }
+  if (appointment.status !== 'requested') {
+    throw ApiError.badRequest('Only a request the clinic has not answered yet can be deleted. Please cancel this appointment instead.');
+  }
+  await cancelAppointment(appointmentId, 'Removed by the patient (booked by mistake)', patientId, userId, tenantSlug, { skipCutoff: true });
+  await Appointment.updateOne({ _id: appointmentId }, { $set: { deletedAt: new Date() } });
+  return { deleted: true };
+}
+
 async function rescheduleAppointment(appointmentId, newScheduledAt, patientId, userId, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const patient = await _resolvePatientAccess(userId, patientId, conn);
@@ -589,9 +639,10 @@ async function rescheduleAppointment(appointmentId, newScheduledAt, patientId, u
     throw ApiError.forbidden('Access denied to this patient record');
   }
 
-  const cancellable = ['requested', 'confirmed', 'checked_in'];
-  if (!cancellable.includes(appointment.status)) {
-    throw ApiError.badRequest('Appointment cannot be rescheduled in its current status');
+  // Once the patient is checked in (in the queue) only the clinic can change the appointment.
+  const cancellable = ['requested', 'confirmed'];
+  if (!cancellable.includes(appointment.status) || await _isInQueue(conn, appointment._id)) {
+    throw ApiError.badRequest('You are already in the queue. Please call the reception or your doctor to change this appointment.');
   }
 
   // Enforce reschedule policy
@@ -622,6 +673,10 @@ async function rescheduleAppointment(appointmentId, newScheduledAt, patientId, u
   // Validate against doctor schedule, leaves, and branch hours
   const { validateBookingTime } = require('../../services/availability.service');
   await validateBookingTime(appointment.doctor, newScheduledAt, duration, tenantSlug, appointment.branch);
+
+  await require('../../utils/sameDayAppointmentRule').assertNoSameDayAppointment(conn, {
+    patient: appointment.patient, doctor: appointment.doctor, scheduledAt, excludeId: appointmentId,
+  });
 
   const conflict = await Appointment.findOne({
     _id: { $ne: appointmentId },
@@ -813,7 +868,102 @@ async function listPayments(query, patientId, userId, tenantSlug) {
     metadata: { totalRecords: total, statusFilter: query.status || null },
   });
 
-  return { items, total, page, limit };
+  // Mark invoices that have a UPI payment waiting for the clinic to confirm.
+  const pendingRows = await conn.model('Payment').find({
+    invoice: { $in: items.map((i) => i._id) }, status: 'pending', gatewayProvider: null, deletedAt: null,
+  }).select('invoice reference amount createdAt').lean();
+  const pendingByInvoice = new Map(pendingRows.map((r) => [String(r.invoice), r]));
+  const withPending = items.map((inv) => {
+    const o = inv.toObject();
+    const pr = pendingByInvoice.get(String(inv._id));
+    if (pr) o.pendingPayment = { reference: pr.reference, amount: pr.amount, submittedAt: pr.createdAt };
+    return o;
+  });
+
+  return { items: withPending, total, page, limit };
+}
+
+/**
+ * How to pay this invoice at THIS clinic: the clinic's own UPI id / QR / bank details (set by
+ * the clinic admin), with the amount due and a UPI deep link. Read from the tenant on the
+ * patient's token, so details never come from another clinic.
+ */
+async function getPaymentInfo(invoiceId, patientId, userId, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const patient = await _resolvePatientAccess(userId, patientId, conn);
+  const invoice = await conn.model('Invoice').findOne({ _id: invoiceId, patient: patient._id, deletedAt: null }).lean();
+  if (!invoice) throw ApiError.notFound('Invoice not found');
+
+  const paymentSettings = require('../paymentSettings/paymentSettings.service');
+  const info = await paymentSettings.getPatientFacingInfo(tenantSlug);
+  const amountDue = Math.max(0, Math.round((invoice.totalAmount - (invoice.paidAmount || 0)) * 100) / 100);
+
+  const pending = await conn.model('Payment').findOne({
+    invoice: invoice._id, status: 'pending', gatewayProvider: null, deletedAt: null,
+  }).select('reference amount createdAt').lean();
+
+  return {
+    ...info,
+    invoiceId: invoice._id,
+    invoiceNumber: invoice.invoiceNumber,
+    amountDue,
+    payable: amountDue > 0 && !['cancelled', 'refunded', 'paid'].includes(invoice.status),
+    upiLink: info.available ? paymentSettings.buildUpiLink({
+      upiId: info.upiId, payeeName: info.payeeName, amount: amountDue, note: `Invoice ${invoice.invoiceNumber}`,
+    }) : null,
+    pendingSubmission: pending
+      ? { reference: pending.reference, amount: pending.amount, submittedAt: pending.createdAt }
+      : null,
+  };
+}
+
+/**
+ * The patient says "I paid" and gives the UTR / transaction reference. The payment is recorded
+ * as pending; it counts toward the invoice only after clinic staff confirm it.
+ */
+async function submitUpiPayment(invoiceId, { reference }, patientId, userId, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const patient = await _resolvePatientAccess(userId, patientId, conn);
+  const Invoice = conn.model('Invoice');
+  const Payment = conn.model('Payment');
+
+  const invoice = await Invoice.findOne({ _id: invoiceId, patient: patient._id, deletedAt: null });
+  if (!invoice) throw ApiError.notFound('Invoice not found');
+  if (['cancelled', 'refunded', 'paid'].includes(invoice.status)) {
+    throw ApiError.badRequest('This invoice cannot be paid');
+  }
+  const amount = Math.round((invoice.totalAmount - (invoice.paidAmount || 0)) * 100) / 100;
+  if (amount <= 0) throw ApiError.badRequest('Nothing is due on this invoice');
+
+  const ref = String(reference).trim().toUpperCase();
+  const dup = await Payment.findOne({ reference: ref, status: { $in: ['pending', 'completed'] }, deletedAt: null }).lean();
+  if (dup) throw ApiError.conflict('This transaction reference has already been submitted');
+  const already = await Payment.findOne({ invoice: invoice._id, status: 'pending', gatewayProvider: null, deletedAt: null }).lean();
+  if (already) throw ApiError.conflict('A payment for this invoice is already waiting for the clinic to confirm');
+
+  const payment = await Payment.create({
+    invoice: invoice._id,
+    patient: patient._id,
+    amount,
+    mode: 'upi',
+    status: 'pending',
+    reference: ref,
+    notes: 'Reported by patient, waiting for the clinic to confirm',
+    branch: invoice.branch,
+    createdBy: userId,
+    metadata: { submittedByPatient: true },
+  });
+
+  try {
+    await require('../../utils/notifyFrontDesk').notifyFrontDesk(tenantSlug, {
+      title: 'Payment to Confirm',
+      message: `${patient.name} reports paying Rs. ${amount} for invoice ${invoice.invoiceNumber} (ref ${ref}). Please check and confirm.`,
+      type: 'payment',
+      metadata: { paymentId: payment._id, invoiceId: invoice._id },
+    });
+  } catch (_) { /* non-blocking */ }
+
+  return { paymentId: payment._id, reference: ref, amount, status: 'pending' };
 }
 
 async function initiatePayment(invoiceId, patientId, userId, tenantSlug) {
@@ -1751,6 +1901,32 @@ async function listDependents(guardianUserId, tenantSlug) {
   });
 }
 
+/**
+ * Upgrade a `patient` account to `guardian` so it can manage dependents.
+ * The role is carried in the JWT, so the caller must refresh its tokens
+ * afterwards (requiresTokenRefresh) — refreshTokens re-reads the role from the DB.
+ */
+async function becomeGuardian(userId, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const User = conn.model('User');
+
+  const user = await User.findById(userId);
+  if (!user || !user.isActive) throw ApiError.unauthorized('User not found or inactive');
+
+  if (user.role === 'guardian') {
+    return { role: 'guardian', alreadyGuardian: true, requiresTokenRefresh: false };
+  }
+  if (user.role !== 'patient') {
+    throw ApiError.forbidden('Only patient accounts can become a guardian');
+  }
+
+  user.role = 'guardian';
+  await user.save();
+  logger.info('User %s upgraded to guardian', userId);
+
+  return { role: 'guardian', alreadyGuardian: false, requiresTokenRefresh: true };
+}
+
 async function createDependent(data, guardianUserId, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Patient = conn.model('Patient');
@@ -2112,7 +2288,7 @@ async function checkInAppointment(appointmentId, patientId, userId, tenantSlug) 
       tokenNumber: queueEntry.tokenNumber,
       status: queueEntry.status,
       position,
-      estimatedWaitMinutes: position * AVG_CONSULT_MINUTES,
+      estimatedWaitMinutes: Math.max(0, position - 1) * AVG_CONSULT_MINUTES,
       doctorName,
     },
   };
@@ -2154,10 +2330,101 @@ async function getQueuePosition(appointmentId, patientId, userId, tenantSlug) {
     status: 'waiting',
     position,
     tokenNumber: entry.tokenNumber,
-    estimatedWaitMinutes: position * AVG_CONSULT_MINUTES,
+    estimatedWaitMinutes: Math.max(0, position - 1) * AVG_CONSULT_MINUTES,
     doctorName: entry.doctor?.name,
     room: null,
     calledAt: null,
+  };
+}
+
+/** "Victor Singh" -> "V. S." : other patients are never shown by full name. */
+function _maskName(name) {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return 'Patient';
+  return `${parts.map((w) => `${w[0].toUpperCase()}.`).join(' ')}`;
+}
+
+/**
+ * The whole live queue of the branch where this appointment is, in the order the doctor and
+ * reception have set, for the patient to follow. The patient's own entry is flagged and shown
+ * by name; every other patient is shown only as a token number and initials.
+ */
+async function getQueueBoard(appointmentId, userId, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const Patient = conn.model('Patient');
+  const patients = await Patient.find({ $or: [{ user: userId }, { guardian: userId }] }).select('_id').lean();
+  if (!patients.length) throw ApiError.forbidden('Access denied');
+
+  const appointment = await conn.model('Appointment').findById(appointmentId).select('patient branch').lean();
+  if (!appointment) throw ApiError.notFound('Appointment not found');
+  if (!patients.some((p) => String(p._id) === String(appointment.patient))) {
+    throw ApiError.forbidden('Access denied to this appointment');
+  }
+
+  const { QUEUE_STATUS, QUEUE_PRIORITY } = require('../../config/constants');
+  const WEIGHT = { [QUEUE_PRIORITY.EMERGENCY]: 0, [QUEUE_PRIORITY.HIGH]: 1, [QUEUE_PRIORITY.NORMAL]: 2 };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const mine = await conn.model('QueueEntry').findOne({
+    appointment: appointmentId, status: { $in: [QUEUE_STATUS.WAITING, QUEUE_STATUS.IN_CONSULTATION] },
+  }).select('branch').lean();
+  const branch = mine?.branch || appointment.branch;
+  if (!branch) return { inQueue: false, entries: [], waiting: 0, inConsultation: 0 };
+
+  const rows = await conn.model('QueueEntry').find({
+    branch,
+    status: { $in: [QUEUE_STATUS.WAITING, QUEUE_STATUS.IN_CONSULTATION] },
+    createdAt: { $gte: today },
+  })
+    .populate('patient', 'name')
+    .populate('doctor', 'name')
+    .populate('room', 'name code')
+    .lean();
+
+  rows.sort((a, b) => {
+    // The patient being seen always comes first, then waiting by priority and the agreed order.
+    const sa = a.status === QUEUE_STATUS.IN_CONSULTATION ? 0 : 1;
+    const sb = b.status === QUEUE_STATUS.IN_CONSULTATION ? 0 : 1;
+    if (sa !== sb) return sa - sb;
+    const wa = WEIGHT[a.priority] ?? 2;
+    const wb = WEIGHT[b.priority] ?? 2;
+    if (wa !== wb) return wa - wb;
+    return (a.sortOrder ?? a.tokenNumber) - (b.sortOrder ?? b.tokenNumber);
+  });
+
+  let waitingSeen = 0;
+  const myPatientIds = new Set(patients.map((p) => String(p._id)));
+  const entries = rows.map((e) => {
+    const isMe = mine ? String(e._id) === String(mine._id) : false;
+    const isMyFamily = myPatientIds.has(String(e.patient?._id));
+    const waiting = e.status === QUEUE_STATUS.WAITING;
+    if (waiting) waitingSeen += 1;
+    return {
+      id: e._id,
+      tokenNumber: e.tokenNumber,
+      status: e.status,
+      priority: e.priority,
+      doctorName: e.doctor?.name || null,
+      room: e.room?.code || e.room?.name || null,
+      // Position among waiting patients (1 = next); null for the patient being seen.
+      position: waiting ? waitingSeen : null,
+      isMe,
+      displayName: isMe || isMyFamily ? e.patient?.name : _maskName(e.patient?.name),
+    };
+  });
+
+  const me = entries.find((e) => e.isMe) || null;
+  return {
+    inQueue: !!me,
+    myTokenNumber: me?.tokenNumber ?? null,
+    myPosition: me?.position ?? null,
+    myStatus: me?.status ?? null,
+    estimatedWaitMinutes: me?.position ? (me.position - 1) * AVG_CONSULT_MINUTES : 0,
+    waiting: entries.filter((e) => e.status === QUEUE_STATUS.WAITING).length,
+    inConsultation: entries.filter((e) => e.status === QUEUE_STATUS.IN_CONSULTATION).length,
+    entries,
+    updatedAt: new Date().toISOString(),
   };
 }
 
@@ -2183,14 +2450,17 @@ async function _calculateQueuePosition(entry, conn) {
     createdAt: { $gte: today },
     _id: { $ne: entry._id },
   })
-    .select('priority tokenNumber')
+    .select('priority tokenNumber sortOrder')
     .lean();
 
   const myWeight = PRIORITY_WEIGHT[entry.priority] ?? 2;
   let position = 1; // 1-based
   for (const other of waitingAhead) {
     const otherWeight = PRIORITY_WEIGHT[other.priority] ?? 2;
-    if (otherWeight < myWeight || (otherWeight === myWeight && other.tokenNumber < entry.tokenNumber)) {
+    // Same order as the clinic's queue: priority first, then the (reorderable) sortOrder.
+    const otherOrder = other.sortOrder ?? other.tokenNumber;
+    const myOrder = entry.sortOrder ?? entry.tokenNumber;
+    if (otherWeight < myWeight || (otherWeight === myWeight && otherOrder < myOrder)) {
       position++;
     }
   }
@@ -2297,6 +2567,8 @@ module.exports = {
   listPrescriptions,
   getMedicalHistory,
   listPayments,
+  getPaymentInfo,
+  submitUpiPayment,
   initiatePayment,
   verifyInvoicePayment,
   createShareToken,
@@ -2320,6 +2592,7 @@ module.exports = {
   confirmAttendance,
   verifyAppointmentPayment,
   listDependents,
+  becomeGuardian,
   createDependent,
   updateDependent,
   detachDependent,
@@ -2328,6 +2601,8 @@ module.exports = {
   getDependentConsent,
   checkInAppointment,
   getQueuePosition,
+  getQueueBoard,
+  deleteAppointmentRequest,
   getConsultationDetail,
   updateDependentNotificationPrefs,
 };

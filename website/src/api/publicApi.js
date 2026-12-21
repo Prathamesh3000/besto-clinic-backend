@@ -171,6 +171,10 @@ export const fetchPopularCities = () => request('/public/popular-cities');
 
 // ─── Featured Doctors ───────────────────────────
 
+/** Cities and specialties that really have listed doctors, with counts. Optional city narrows the specialties. */
+export const fetchDoctorFacets = (city) =>
+  request(`/public/featured-doctors/facets${city ? `?city=${encodeURIComponent(city)}` : ''}`);
+
 /** Search featured doctors across all clinics */
 export const fetchFeaturedDoctors = (params) => {
   const qs = new URLSearchParams(

@@ -5,6 +5,7 @@ const Clinic = require('../../models/platform/Clinic');
 const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const ApiError = require('../../utils/ApiError');
 const logger = require('../../utils/logger');
+const { ensureClinicCoordinates } = require('../../services/clinicLocation.service');
 
 /**
  * Aggregate average rating + review count for a doctor from the tenant Review collection.
@@ -84,6 +85,7 @@ async function toggleFeature(doctorId, featured, tenantSlug) {
   if (featured) {
     const clinic = await Clinic.findOne({ slug: tenantSlug, deletedAt: null });
     if (!clinic) throw ApiError.notFound('Clinic not found');
+    await ensureClinicCoordinates(clinic); // so "near me" search can rank this clinic
 
     const ratings = await _aggregateRating(conn, doctor._id);
     const payload = _buildPayload(doctor, clinic, ratings);
@@ -123,6 +125,7 @@ async function syncFeaturedDoctor(doctorId, tenantSlug) {
 
     const clinic = await Clinic.findOne({ slug: tenantSlug, deletedAt: null });
     if (!clinic) return;
+    await ensureClinicCoordinates(clinic);
 
     const ratings = await _aggregateRating(conn, doctor._id);
     const payload = _buildPayload(doctor, clinic, ratings);

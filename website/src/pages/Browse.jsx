@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Stethoscope, Building2, X } from 'lucide-react';
-import { fetchFeaturedDoctors, fetchTenants } from '../api/publicApi';
+import { Loader2, Stethoscope, Building2, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { fetchFeaturedDoctors, fetchTenants, fetchDoctorFacets } from '../api/publicApi';
 import SEO from '../components/common/SEO';
 import { EASE, VP } from '../components/common/designSystem';
 import SearchBar from '../components/common/SearchBar';
@@ -17,7 +17,8 @@ const tabs = [
   { key: 'clinics', label: 'Clinics', icon: Building2 },
 ];
 
-const SPECIALTIES = [
+// Shown only until the real list (from the doctors actually listed) has loaded.
+const FALLBACK_SPECIALTIES = [
   'General Dentist', 'Orthodontist', 'Periodontist', 'Endodontist',
   'Oral Surgeon', 'Prosthodontist', 'Pediatric Dentist',
 ];
@@ -32,10 +33,47 @@ export default function Browse() {
   const lon = searchParams.get('lon') || '';
   const page = parseInt(searchParams.get('page') || '1', 10);
 
+  const [specialties, setSpecialties] = useState(FALLBACK_SPECIALTIES);
+  // One horizontally scrolling row of pills with an arrow button on each side.
+  const pillRow = useRef(null);
+  const [canScroll, setCanScroll] = useState({ left: false, right: false });
+  const updateArrows = useCallback(() => {
+    const el = pillRow.current;
+    if (!el) return;
+    setCanScroll({
+      left: el.scrollLeft > 4,
+      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 4,
+    });
+  }, []);
+  const scrollPills = (dir) => {
+    const el = pillRow.current;
+    if (el) el.scrollBy({ left: dir * Math.max(el.clientWidth * 0.7, 200), behavior: 'smooth' });
+  };
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
+
+  // The category pills come from the specialties doctors really have, so every pill
+  // leads to at least one doctor (a fixed dental list matched none of the listed doctors).
+  useEffect(() => {
+    updateArrows();
+    window.addEventListener('resize', updateArrows);
+    return () => window.removeEventListener('resize', updateArrows);
+  }, [specialties, tab, updateArrows]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchDoctorFacets()
+      .then((res) => {
+        const list = (res.data || res)?.specializations;
+        if (!cancelled && Array.isArray(list) && list.length > 0) {
+          setSpecialties(list.map((s) => s.name));
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -197,20 +235,44 @@ export default function Browse() {
       {/* Specialty Pills */}
       {tab === 'doctors' && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-5 relative z-10 mb-8">
-          <div className="flex flex-wrap justify-center gap-2">
-            {SPECIALTIES.map((spec) => (
-              <button
-                key={spec}
-                onClick={() => updateParams({ specialty: spec === specialty ? null : spec, page: null })}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors cursor-pointer shadow-sm ${
-                  specialty === spec
-                    ? 'bg-primary-600 text-white border border-primary-600'
-                    : 'bg-white text-neutral-600 border border-neutral-200 hover:border-primary-200 hover:text-primary-600'
-                }`}
-              >
-                {spec}
-              </button>
-            ))}
+          <div className="relative flex items-center gap-2">
+            <button
+              type="button"
+              aria-label="Scroll categories left"
+              onClick={() => scrollPills(-1)}
+              disabled={!canScroll.left}
+              className="shrink-0 w-9 h-9 rounded-full bg-white border border-neutral-200 shadow-sm flex items-center justify-center text-neutral-600 hover:text-primary-600 hover:border-primary-200 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default disabled:hover:text-neutral-600 disabled:hover:border-neutral-200"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <div
+              ref={pillRow}
+              onScroll={updateArrows}
+              className="flex flex-nowrap gap-2 overflow-x-auto scroll-smooth py-1 px-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {specialties.map((spec) => (
+                <button
+                  key={spec}
+                  onClick={() => updateParams({ specialty: spec === specialty ? null : spec, page: null })}
+                  className={`shrink-0 whitespace-nowrap px-4 py-2 rounded-full text-sm font-medium transition-colors cursor-pointer shadow-sm ${
+                    specialty === spec
+                      ? 'bg-primary-600 text-white border border-primary-600'
+                      : 'bg-white text-neutral-600 border border-neutral-200 hover:border-primary-200 hover:text-primary-600'
+                  }`}
+                >
+                  {spec}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              aria-label="Scroll categories right"
+              onClick={() => scrollPills(1)}
+              disabled={!canScroll.right}
+              className="shrink-0 w-9 h-9 rounded-full bg-white border border-neutral-200 shadow-sm flex items-center justify-center text-neutral-600 hover:text-primary-600 hover:border-primary-200 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default disabled:hover:text-neutral-600 disabled:hover:border-neutral-200"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
           </div>
         </div>
       )}

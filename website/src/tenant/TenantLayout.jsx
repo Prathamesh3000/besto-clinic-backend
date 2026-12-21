@@ -176,6 +176,7 @@ const navGroups = [
       { to: '/clinic/reports', icon: BarChart3, label: 'Reports', excludeRoles: DEDICATED_ROLES, perm: 'report:generate' },
       { to: '/clinic/settings', icon: Settings, label: 'Settings', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
       { to: '/clinic/booking-policy', icon: ClipboardCheck, label: 'Booking Policy', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
+      { to: '/clinic/payment-settings', icon: Wallet, label: 'Payment Settings', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
       { to: '/clinic/patient-form', icon: FileText, label: 'Patient Form', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
       { to: '/clinic/email-settings', icon: Mail, label: 'Email Settings', excludeRoles: DEDICATED_ROLES, perm: 'clinic:update' },
     ],

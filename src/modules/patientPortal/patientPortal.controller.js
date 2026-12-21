@@ -39,6 +39,11 @@ exports.cancelAppointment = async (req, res) => {
   res.json(ApiResponse.success('Appointment cancelled', result));
 };
 
+exports.deleteAppointmentRequest = async (req, res) => {
+  const result = await service.deleteAppointmentRequest(req.params.id, req.query.patientId, req.user.userId, req.tenantSlug);
+  res.json(ApiResponse.success('Request deleted', result));
+};
+
 exports.rescheduleAppointment = async (req, res) => {
   const result = await service.rescheduleAppointment(req.params.id, req.body.scheduledAt, req.query.patientId, req.user.userId, req.tenantSlug);
   res.json(ApiResponse.success('Appointment rescheduled', result));
@@ -70,6 +75,16 @@ exports.listPayments = async (req, res) => {
   const result = await service.listPayments(req.query, req.query.patientId, req.user.userId, req.tenantSlug);
   const { items, total, page, limit } = result;
   res.json(ApiResponse.paginated('Payments retrieved', items, { total, page, limit }));
+};
+
+exports.getPaymentInfo = async (req, res) => {
+  const result = await service.getPaymentInfo(req.params.invoiceId, req.query.patientId, req.user.userId, req.tenantSlug);
+  res.json(ApiResponse.success('Payment details', result));
+};
+
+exports.submitUpiPayment = async (req, res) => {
+  const result = await service.submitUpiPayment(req.params.invoiceId, req.body, req.body.patientId, req.user.userId, req.tenantSlug);
+  res.status(201).json(ApiResponse.created('Payment reported. The clinic will confirm it shortly.', result));
 };
 
 exports.initiatePayment = async (req, res) => {
@@ -193,6 +208,14 @@ exports.listDependents = async (req, res) => {
   res.json(ApiResponse.success('Dependents retrieved', result));
 };
 
+exports.becomeGuardian = async (req, res) => {
+  const result = await service.becomeGuardian(req.user.userId, req.tenantSlug);
+  res.json(ApiResponse.success(
+    result.alreadyGuardian ? 'Already a guardian' : 'Account upgraded to guardian',
+    result,
+  ));
+};
+
 exports.createDependent = async (req, res) => {
   const result = await service.createDependent(req.body, req.user.userId, req.tenantSlug);
   res.status(201).json(ApiResponse.created('Dependent added', result));
@@ -235,6 +258,11 @@ exports.checkIn = async (req, res) => {
     req.params.id, req.query.patientId, req.user.userId, req.tenantSlug,
   );
   res.json(ApiResponse.success('Checked in successfully', result));
+};
+
+exports.getQueueBoard = async (req, res) => {
+  const result = await service.getQueueBoard(req.params.appointmentId, req.user.userId, req.tenantSlug);
+  res.json(ApiResponse.success('Queue retrieved', result));
 };
 
 exports.getQueuePosition = async (req, res) => {

@@ -28,6 +28,18 @@ const { assertClinicWritable } = require('../../middleware/featureGuard');
 // Fields safe to expose publicly (no dbUri, superAdmin, subscription, usage, features)
 const PUBLIC_FIELDS = 'name slug clinicCode email phone logo address location status isActive createdAt';
 
+/**
+ * Clinics/doctors whose coordinates were never set (stored as [0,0] or missing).
+ * $geoNear can't place them, so a location search used to drop them completely and a
+ * clinic without coordinates could never be found by anyone sharing their location.
+ */
+const UNLOCATED = {
+  $or: [
+    { 'location.coordinates': [0, 0] },
+    { 'location.coordinates': { $exists: false } },
+  ],
+};
+
 // ─── Geocoding Cache (in-memory, 1h TTL) ────────────
 
 const _geocodeCache = new Map();
@@ -379,11 +391,28 @@ router.get('/tenants', async (req, res, next) => {
         { $count: 'total' },
       ];
 
-      const [items, countResult] = await Promise.all([
+      const [geoItems, countResult] = await Promise.all([
         Clinic.aggregate(pipeline),
         Clinic.aggregate(countPipeline),
       ]);
-      const total = countResult[0]?.total || 0;
+      let items = geoItems;
+      let total = countResult[0]?.total || 0;
+
+      // Clinics with no stored coordinates can't be ranked by distance, so list them
+      // after the located ones (same city/search filters). If the search would
+      // otherwise be empty, widen to every unlocated clinic so the screen isn't blank.
+      const unlocatedFilter = (f) => ({ $and: [f, UNLOCATED] });
+      let unlocated = await Clinic.find(unlocatedFilter(filter)).select(PUBLIC_FIELDS).sort(sort).lean();
+      if (!total && !unlocated.length && hasCity) {
+        const { 'address.city': _city, ...withoutCity } = filter;
+        unlocated = await Clinic.find(unlocatedFilter(withoutCity)).select(PUBLIC_FIELDS).sort(sort).lean();
+      }
+      if (unlocated.length) {
+        const unlocatedAll = unlocated.map((c) => ({ ...c, distanceKm: null }));
+        const offset = Math.max(0, skip - total);
+        items = [...geoItems, ...unlocatedAll.slice(offset, offset + (limit - geoItems.length))];
+        total += unlocatedAll.length;
+      }
       res.json(ApiResponse.paginated('Clinics fetched', items, { page, limit, total }));
     } else {
       const [items, total] = await Promise.all([
@@ -1118,6 +1147,26 @@ router.get('/featured-doctors', async (req, res, next) => {
 
       const doctors = await FeaturedDoctor.aggregate(pipeline);
 
+      // Doctors of clinics with no stored coordinates can't be ranked by distance;
+      // list them after the located ones. If nothing at all matched, widen to every
+      // unlocated doctor (ignoring the city) so the screen isn't blank.
+      const unlocatedBase = { isActive: true, deletedAt: null };
+      const withPost = (base) => {
+        const q = { $and: [base, UNLOCATED] };
+        if (postMatch.specializations) q.$and.push({ specializations: postMatch.specializations });
+        if (postMatch.$or) q.$and.push({ $or: postMatch.$or });
+        return q;
+      };
+      let unlocatedDocs = await FeaturedDoctor.find(
+        withPost(hasCity ? { ...unlocatedBase, clinicCity: filter.clinicCity } : unlocatedBase),
+      ).select('-__v').sort({ averageRating: -1, totalReviews: -1 }).lean();
+      if (!doctors.length && !unlocatedDocs.length && hasCity) {
+        unlocatedDocs = await FeaturedDoctor.find(withPost(unlocatedBase))
+          .select('-__v').sort({ averageRating: -1, totalReviews: -1 }).lean();
+      }
+      for (const d of unlocatedDocs) d.distanceKm = null;
+      doctors.push(...unlocatedDocs);
+
       if (doctors.length === 0) {
         return res.json(ApiResponse.success('Featured doctors fetched', []));
       }
@@ -1179,6 +1228,59 @@ router.get('/featured-doctors', async (req, res, next) => {
 
       res.json(ApiResponse.paginated('Featured doctors fetched', items, { page, limit, total }));
     }
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * GET /api/v1/public/featured-doctors/facets[?city=X]
+ * What the doctor search can actually offer right now, with real doctor counts:
+ *   cities:          every city that has listed doctors (+ a coordinate for "near me")
+ *   specializations: every specialty listed, limited to `city` when one is given
+ * Specialties are free text on the doctor profile, so they are grouped
+ * case-insensitively (" orthodontics " and "Orthodontics" count together).
+ */
+router.get('/featured-doctors/facets', async (req, res, next) => {
+  try {
+    const base = { isActive: true, deletedAt: null };
+    const cityRe = req.query.city
+      ? new RegExp(`^${String(req.query.city).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+      : null;
+
+    const [cities, specializations] = await Promise.all([
+      FeaturedDoctor.aggregate([
+        { $match: { ...base, clinicCity: { $exists: true, $nin: [null, ''] } } },
+        {
+          $group: {
+            _id: { $toLower: { $trim: { input: '$clinicCity' } } },
+            city: { $first: { $trim: { input: '$clinicCity' } } },
+            doctorCount: { $sum: 1 },
+            lat: { $max: { $cond: [{ $ne: ['$location.coordinates', [0, 0]] }, { $arrayElemAt: ['$location.coordinates', 1] }, null] } },
+            lon: { $max: { $cond: [{ $ne: ['$location.coordinates', [0, 0]] }, { $arrayElemAt: ['$location.coordinates', 0] }, null] } },
+          },
+        },
+        { $sort: { doctorCount: -1, city: 1 } },
+        { $project: { _id: 0, city: 1, doctorCount: 1, lat: 1, lon: 1 } },
+      ]),
+      FeaturedDoctor.aggregate([
+        { $match: { ...base, ...(cityRe ? { clinicCity: cityRe } : {}) } },
+        { $unwind: '$specializations' },
+        { $project: { spec: { $trim: { input: '$specializations' } }, doctor: '$_id' } },
+        { $match: { spec: { $ne: '' } } },
+        {
+          $group: {
+            _id: { $toLower: '$spec' },
+            name: { $first: '$spec' },
+            doctors: { $addToSet: '$doctor' },
+          },
+        },
+        { $project: { _id: 0, name: 1, doctorCount: { $size: '$doctors' } } },
+        { $sort: { doctorCount: -1, name: 1 } },
+      ]),
+    ]);
+
+    res.json(ApiResponse.success('Doctor search options fetched', { cities, specializations }));
   } catch (err) {
     next(err);
   }

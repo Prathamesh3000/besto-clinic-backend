@@ -10,6 +10,8 @@
  */
 
 const Clinic = require('../../models/platform/Clinic');
+const ManualLead = require('../../models/platform/ManualLead');
+const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
 const { parsePagination } = require('../../utils/pagination');
 const { classifyTrial, DAY_MS } = require('../../utils/trialWindow');
@@ -20,6 +22,11 @@ const BASE_FILTER = {
   deletedAt: null,
   registrationSource: { $in: ['self_service', 'self_service_trial'] },
 };
+
+/** Manual leads are addressed as "m_<id>" so they share the /leads/:slug routes. */
+const MANUAL_PREFIX = 'm_';
+const isManualSlug = (slug) => String(slug).startsWith(MANUAL_PREFIX);
+const manualId = (slug) => String(slug).slice(MANUAL_PREFIX.length);
 
 const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -64,6 +71,47 @@ function toLead(c, now = new Date()) {
     lastContactedAt: c.lead?.lastContactedAt || null,
     notes: (c.lead?.notes || []).slice().reverse(),
   };
+}
+
+function toManualLead(m) {
+  return {
+    slug: `${MANUAL_PREFIX}${m._id}`,
+    manual: true,
+    clinicName: m.clinicName,
+    ownerName: m.ownerName || null,
+    email: m.email || null,
+    clinicEmail: m.email || null,
+    phone: m.phone || null,
+    city: m.city || null,
+    source: m.source || 'manual',
+    plan: null,
+    subscriptionStatus: null,
+    segment: 'manual',
+    signedUpAt: m.createdAt,
+    trialEndsAt: null,
+    daysLeft: null,
+    daysSinceTrialEnd: null,
+    patientsCount: 0,
+    doctorsCount: 0,
+    stage: m.stage || 'new',
+    nextFollowUpAt: m.nextFollowUpAt || null,
+    lastContactedAt: m.lastContactedAt || null,
+    notes: (m.notes || []).slice().reverse(),
+  };
+}
+
+function buildManualFilter(query, now) {
+  const filter = { deletedAt: null };
+  if (query.search) {
+    const re = { $regex: esc(query.search), $options: 'i' };
+    filter.$or = [{ clinicName: re }, { ownerName: re }, { email: re }, { phone: re }, { city: re }];
+  }
+  if (query.stage && STAGES.includes(query.stage)) filter.stage = query.stage;
+  if (query.followUp === 'due') {
+    filter.nextFollowUpAt = { $lte: now, $ne: null };
+    filter.stage = { $nin: ['converted', 'lost'] };
+  }
+  return filter;
 }
 
 function buildFilter(query, now) {
@@ -126,27 +174,42 @@ function buildFilter(query, now) {
 async function listLeads(query = {}) {
   const now = new Date();
   const { skip, limit, page } = parsePagination(query);
-  const filter = buildFilter(query, now);
+  const manualOnly = query.segment === 'manual';
+  const clinicsOnly = !!query.segment && !manualOnly;
 
-  const [docs, total] = await Promise.all([
-    Clinic.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit),
-    Clinic.countDocuments(filter),
+  const clinicFilter = manualOnly ? null : buildFilter(query, now);
+  const manualFilter = clinicsOnly ? null : buildManualFilter(query, now);
+
+  // Each source is sorted newest first; take enough from both to cut the merged page.
+  const take = skip + limit;
+  const [clinics, clinicTotal, manuals, manualTotal] = await Promise.all([
+    clinicFilter ? Clinic.find(clinicFilter).sort({ createdAt: -1 }).limit(take) : [],
+    clinicFilter ? Clinic.countDocuments(clinicFilter) : 0,
+    manualFilter ? ManualLead.find(manualFilter).sort({ createdAt: -1 }).limit(take) : [],
+    manualFilter ? ManualLead.countDocuments(manualFilter) : 0,
   ]);
 
-  return { items: docs.map((d) => toLead(d, now)), total, page, limit };
+  const merged = [...clinics.map((d) => toLead(d, now)), ...manuals.map(toManualLead)]
+    .sort((a, b) => new Date(b.signedUpAt) - new Date(a.signedUpAt))
+    .slice(skip, skip + limit);
+
+  return { items: merged, total: clinicTotal + manualTotal, page, limit };
 }
 
 /** Headline numbers for the page header. */
 async function getLeadSummary() {
   const now = new Date();
   const count = (q) => Clinic.countDocuments(buildFilter(q, now));
-  const [all, free, trialActive, trialEnded, paid, followUpsDue] = await Promise.all([
+  const [all, free, trialActive, trialEnded, paid, followUpsDue, manual, manualDue] = await Promise.all([
     count({}), count({ segment: 'free' }), count({ segment: 'trial_active' }),
     count({ segment: 'trial_ended' }), count({ segment: 'paid' }), count({ followUp: 'due' }),
+    ManualLead.countDocuments(buildManualFilter({}, now)),
+    ManualLead.countDocuments(buildManualFilter({ followUp: 'due' }, now)),
   ]);
   const base = free + trialActive + trialEnded + paid;
   return {
-    total: all, free, trialActive, trialEnded, paid, followUpsDue,
+    total: all + manual, free, trialActive, trialEnded, paid, manual,
+    followUpsDue: followUpsDue + manualDue,
     conversionRate: base > 0 ? Math.round((paid / base) * 1000) / 10 : 0,
   };
 }
@@ -157,7 +220,64 @@ async function findLead(slug) {
   return clinic;
 }
 
+async function findManual(slug) {
+  const m = mongoose.isValidObjectId(manualId(slug))
+    ? await ManualLead.findOne({ _id: manualId(slug), deletedAt: null })
+    : null;
+  if (!m) throw ApiError.notFound('Lead not found');
+  return m;
+}
+
+/** Create a prospect by hand. Rejects a contact that is already a lead or a clinic. */
+async function createLead(body, actor) {
+  const email = body.email ? String(body.email).trim().toLowerCase() : null;
+  if (email) {
+    const [clinic, lead] = await Promise.all([
+      Clinic.findOne({ deletedAt: null, $or: [{ email }, { 'superAdmin.email': email }] }).select('name'),
+      ManualLead.findOne({ deletedAt: null, email }).select('clinicName'),
+    ]);
+    if (clinic) throw ApiError.conflict(`${email} already belongs to the clinic "${clinic.name}"`);
+    if (lead) throw ApiError.conflict(`${email} is already in your leads as "${lead.clinicName}"`);
+  }
+  const note = body.note && String(body.note).trim();
+  const by = actor?.name || actor?.email || 'platform';
+  const m = await ManualLead.create({
+    clinicName: body.clinicName,
+    ownerName: body.ownerName,
+    email: email || undefined,
+    phone: body.phone,
+    city: body.city,
+    source: body.source,
+    stage: body.stage || 'new',
+    nextFollowUpAt: body.nextFollowUpAt || null,
+    notes: note ? [{ text: note, by, at: new Date() }] : [],
+    createdBy: by,
+  });
+  return toManualLead(m);
+}
+
+async function deleteLead(slug) {
+  if (!isManualSlug(slug)) {
+    throw ApiError.badRequest('Only leads you added by hand can be deleted. Self-signup leads are real clinics.');
+  }
+  const m = await findManual(slug);
+  m.deletedAt = new Date();
+  await m.save();
+  return { slug };
+}
+
 async function updateLead(slug, body, actor) {
+  if (isManualSlug(slug)) {
+    const m = await findManual(slug);
+    if (body.stage) {
+      m.stage = body.stage;
+      if (body.stage === 'contacted' && !body.lastContactedAt) m.lastContactedAt = new Date();
+    }
+    if (body.nextFollowUpAt !== undefined) m.nextFollowUpAt = body.nextFollowUpAt;
+    if (body.lastContactedAt !== undefined) m.lastContactedAt = body.lastContactedAt;
+    await m.save();
+    return toManualLead(m);
+  }
   const clinic = await findLead(slug);
   if (body.stage) {
     clinic.set('lead.stage', body.stage);
@@ -170,6 +290,13 @@ async function updateLead(slug, body, actor) {
 }
 
 async function addNote(slug, text, actor) {
+  if (isManualSlug(slug)) {
+    const m = await findManual(slug);
+    m.notes.push({ text, by: actor?.name || actor?.email || actor?.userId || 'platform', at: new Date() });
+    m.lastContactedAt = new Date();
+    await m.save();
+    return toManualLead(m);
+  }
   const clinic = await findLead(slug);
   clinic.lead = clinic.lead || {};
   clinic.lead.notes = clinic.lead.notes || [];
@@ -180,4 +307,4 @@ async function addNote(slug, text, actor) {
   return toLead(clinic);
 }
 
-module.exports = { listLeads, getLeadSummary, updateLead, addNote, segmentOf, toLead, STAGES };
+module.exports = { listLeads, getLeadSummary, createLead, deleteLead, updateLead, addNote, segmentOf, toLead, STAGES };

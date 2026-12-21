@@ -532,6 +532,7 @@ const TENANT_HEADER = 'x-tenant-id';
 const JWT_AUDIENCE = Object.freeze({
   CLIENT:    'bestoclinic-client',
   PLATFORM:  'bestoclinic-platform',
+  PLATFORM_PATIENT: 'bestoclinic-platform-patient',
 });
 
 /** Pagination defaults */

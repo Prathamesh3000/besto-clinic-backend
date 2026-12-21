@@ -477,14 +477,14 @@ export default function TenantLogin() {
         <div className="relative flex flex-col justify-between p-12 xl:p-16 w-full">
           {/* Logo */}
           <div>
-            <div className="inline-flex items-center gap-3">
+            <Link to="/" className="inline-flex items-center gap-3">
               <img
                 src="/platform_admin/logo/Besto Clinic Logo with name.svg"
                 alt="BestoClinic"
                 className="w-10 h-10"
               />
               <span className="text-xl font-bold font-display text-white">BestoClinic</span>
-            </div>
+            </Link>
           </div>
 
           {/* Center content */}

@@ -173,6 +173,9 @@ async function createTenant(data, performedBy, opts = {}) {
 
   logger.info('Tenant created: %s (slug: %s)', clinic.name, clinic.slug);
 
+  // Fill in the map position in the background; it is best effort and must not slow creation.
+  require('../../services/clinicLocation.service').ensureClinicCoordinates(clinic).catch(() => {});
+
   // Enqueue background provisioning
   const provisionService = require('../../services/tenantProvision.service');
   const { provisioningQueue } = require('../../jobs/queues');

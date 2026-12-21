@@ -94,6 +94,8 @@ const PERMISSIONS = Object.freeze({
   // ── Queue ─────────────────────────────────────
   QUEUE_READ: 'queue:read',
   QUEUE_MANAGE: 'queue:manage',
+  /** Change the order of waiting patients (doctors: only in their own queue). */
+  QUEUE_REORDER: 'queue:reorder',
 
   // ── Emergency ─────────────────────────────────
   EMERGENCY_CREATE: 'emergency:create',
@@ -362,7 +364,7 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.NOTIFICATION_READ,
     PERMISSIONS.PRESCRIPTION_CREATE, PERMISSIONS.PRESCRIPTION_READ, PERMISSIONS.PRESCRIPTION_UPDATE,
     PERMISSIONS.CONSENT_READ,
-    PERMISSIONS.QUEUE_READ,
+    PERMISSIONS.QUEUE_READ, PERMISSIONS.QUEUE_REORDER,
     PERMISSIONS.EMERGENCY_CREATE, PERMISSIONS.EMERGENCY_READ, PERMISSIONS.EMERGENCY_UPDATE,
     PERMISSIONS.INTEGRATION_VIEW_DATA,
     PERMISSIONS.DASHBOARD_VIEW,

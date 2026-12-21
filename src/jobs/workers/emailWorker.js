@@ -20,6 +20,7 @@ const DISPATCH = {
   'application-confirmation': emailService.sendApplicationConfirmationEmail,
   'new-application-notice':   emailService.sendNewApplicationNoticeEmail,
   'doctor-appointment':       emailService.sendDoctorAppointmentNotice,
+  'patient-appointment':      emailService.sendPatientAppointmentNotice,
 };
 
 function createEmailWorker() {

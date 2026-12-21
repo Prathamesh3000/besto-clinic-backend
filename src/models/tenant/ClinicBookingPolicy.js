@@ -100,6 +100,12 @@ const clinicBookingPolicySchema = new mongoose.Schema(
       default: null, // system default: true
     },
 
+    /** true = receptionists may confirm / decline patient booking requests (doctors and admins always can). */
+    receptionCanConfirm: {
+      type: Boolean,
+      default: null, // system default: false
+    },
+
     // ── Appointment Type Durations ───────────────────────
     /** Per-type default duration in minutes.
      *  e.g. { consultation: 30, procedure: 60, follow_up: 15, teleconsult: 20 } */

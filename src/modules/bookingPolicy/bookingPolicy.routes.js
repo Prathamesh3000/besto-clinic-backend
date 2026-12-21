@@ -12,6 +12,10 @@ const { updateBookingPolicySchema } = require('./bookingPolicy.validator');
 
 router.use(authenticate(), tenantResolver());
 
+// Can the signed-in staff member confirm / decline patient booking requests?
+// Needs no CLINIC_READ so receptionists can ask it too.
+router.get('/request-access', asyncHandler(ctrl.getRequestAccess));
+
 // Any authenticated user with CLINIC_READ can view the policy
 router.get(
   '/',

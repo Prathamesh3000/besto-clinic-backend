@@ -47,6 +47,7 @@ router.use('/patients',      require('../modules/patient/patient.routes'));
 router.use('/appointments',  require('../modules/appointment/appointment.routes'));
 router.use('/invoices',      require('../modules/invoice/invoice.routes'));
 router.use('/clinic',        require('../modules/clinic/clinic.routes'));
+router.use('/payment-settings', require('../modules/paymentSettings/paymentSettings.routes'));
 router.use('/users',         require('../modules/user/user.routes'));
 router.use('/subscriptions', require('../modules/subscription/subscription.routes'));
 router.use('/dashboard',     require('../modules/dashboard/dashboard.routes'));
@@ -126,6 +127,8 @@ router.use('/dental-scans',  require('../modules/dentalScan/dentalScan.routes'))
 
 // ── Clinical Inventory ───────────────────────────
 router.use('/inventory',     require('../modules/inventory/inventory.routes'));
+router.use('/procedures',    require('../modules/procedure/procedure.routes'));
+router.use('/reservations',  require('../modules/reservation/reservation.routes'));
 
 // ── Vendors & Purchase Orders ─────────────────────
 router.use('/purchase-orders', require('../modules/purchaseOrder/purchaseOrder.routes'));
@@ -144,6 +147,7 @@ router.use('/calendar-feeds', require('../modules/calendarFeed/calendarFeed.rout
 router.use('/global-search', require('../modules/globalSearch/globalSearch.routes'));
 
 // ── Public routes (no auth required) ────────────
+router.use('/platform-patient', require('../modules/platformPatient/platformPatient.routes'));
 router.use('/public',        require('../modules/public/public.routes'));
 
 // ── Platform (Product Owner) routes ─────────────

@@ -10,7 +10,7 @@ import {
   getAppointment, updateAppointment,
   listVideoSessions, createVideoSession,
   listInvoices, listPrescriptions,
-  adminRescheduleAppointment, cancelAppointmentWithRefund,
+  getBookingRequestAccess, adminRescheduleAppointment, cancelAppointmentWithRefund,
   cancelAppointmentWithCredit, cancelUnpaidAppointment,
 } from '../../api';
 import { useToast } from '../../ToastContext';
@@ -50,6 +50,14 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
   const canCancel = hasPermission('appointment:cancel');
 
   const [appt, setAppt] = useState(null);
+  // Receptionists may answer booking requests only if the clinic admin allowed it.
+  const [canRespondToRequests, setCanRespondToRequests] = useState(userRole !== 'receptionist');
+  useEffect(() => {
+    if (!open || userRole !== 'receptionist') return;
+    getBookingRequestAccess()
+      .then((res) => setCanRespondToRequests(!!res.data?.canRespond))
+      .catch(() => setCanRespondToRequests(false));
+  }, [open, userRole]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [updating, setUpdating] = useState(false);
@@ -153,6 +161,11 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
     setUpdating(true);
     setError('');
     try {
+      if (nextStatus === 'cancelled' && status === 'requested' && !cancelReason.trim()) {
+        setError('Please give a reason for declining this request. The patient will see it.');
+        setUpdating(false);
+        return;
+      }
       if (nextStatus === 'cancelled') {
         // Always a status change (reason optional) so the record stays visible as Cancelled.
         await updateAppointment(appointmentId, cancelReason ? { status: 'cancelled', cancelReason } : { status: 'cancelled' });
@@ -332,6 +345,8 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
     // Receptionist: strip clinical actions (Start, Complete)
     if (userRole === 'receptionist') {
       result = actions.filter((a) => !RECEPTIONIST_BLOCKED.includes(a.nextStatus));
+      // A pending patient request can only be answered if the clinic admin allowed it.
+      if (status === 'requested' && !canRespondToRequests) result = [];
     } else if (canConsult && status === 'checked_in') {
       result = [
         isTeleconsult
@@ -376,6 +391,11 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
       ) : appt ? (
         <div className="flex flex-col h-full">
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+            {userRole === 'receptionist' && status === 'requested' && !canRespondToRequests && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-800">
+                This is a patient request waiting for the doctor or clinic admin. Your clinic admin has not allowed reception to confirm or decline requests.
+              </div>
+            )}
             {/* Status + Source */}
             <div className="flex items-center gap-2">
               <AppointmentStatusBadge status={status} />
@@ -664,7 +684,7 @@ export default function AppointmentDrawer({ open, appointmentId, onClose, onUpda
                   <textarea
                     value={cancelReason}
                     onChange={(e) => setCancelReason(e.target.value)}
-                    placeholder="Reason for cancellation (optional)..."
+                    placeholder={status === 'requested' ? 'Reason for declining (the patient will see this)...' : 'Reason for cancellation (optional)...'}
                     rows={2}
                     className="w-full px-3 py-2 text-sm border border-neutral-200 rounded-xl bg-white text-neutral-900 placeholder:text-neutral-400 focus:border-red-300 focus:ring-2 focus:ring-red-100 outline-none transition-all resize-none"
                   />

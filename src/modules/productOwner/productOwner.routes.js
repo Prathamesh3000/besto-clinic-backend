@@ -35,6 +35,8 @@ router.use(platformAuthenticate());
 const leadCtrl = require('./lead.controller');
 router.get('/leads/summary', asyncHandler(leadCtrl.getSummary));
 router.get('/leads', asyncHandler(leadCtrl.listLeads));
+router.post('/leads', validate(leadCtrl.createLeadSchema), asyncHandler(leadCtrl.createLead));
+router.delete('/leads/:slug', asyncHandler(leadCtrl.deleteLead));
 router.patch('/leads/:slug', validate(leadCtrl.updateLeadSchema), asyncHandler(leadCtrl.updateLead));
 router.post('/leads/:slug/notes', validate(leadCtrl.addNoteSchema), asyncHandler(leadCtrl.addNote));
 

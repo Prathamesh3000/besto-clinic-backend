@@ -511,6 +511,106 @@ async function connectToClinic({ email, password, clinicId }) {
 }
 
 /**
+ * Enter a clinic as an already-authenticated platform patient (no password prompt:
+ * the caller proved identity with a platform-patient token).
+ *
+ *  - already connected  → sign in to the linked clinic account
+ *  - not connected yet  → create the clinic User + Patient, link it, sign in
+ *  - clinic already has an account for this email that is NOT linked and does not
+ *    share the platform password → refuse (never hand a clinic account to someone
+ *    who cannot prove they own it)
+ *
+ * Returns the same shape as login/connectToClinic so the app can reuse its handler.
+ */
+async function enterClinic(platformPatientId, clinicId, deviceId = 'default') {
+  const pp = await PlatformPatient.findOne({ _id: platformPatientId, deletedAt: null }).select('+password');
+  if (!pp || !pp.isActive) throw ApiError.unauthorized('Account not found or inactive');
+
+  const clinic = await Clinic.findOne({ _id: clinicId, deletedAt: null })
+    .select('slug name logo clinicCode')
+    .lean();
+  if (!clinic) throw ApiError.notFound('Clinic not found');
+
+  const conn = await getTenantConnection(clinic.slug);
+  const User = conn.model('User');
+  const email = pp.email;
+
+  const linked = (pp.connectedClinics || []).find((c) => String(c.clinicId) === String(clinic._id));
+  let tenantUser = null;
+
+  if (linked) {
+    tenantUser = await User.findById(linked.tenantUserId);
+    if (!tenantUser || !tenantUser.isActive) {
+      throw ApiError.forbidden('Your account at this clinic is unavailable. Please contact the clinic.');
+    }
+  } else {
+    const existing = await User.findOne({ email }).select('+password');
+    if (existing) {
+      if (!existing.isActive || !ALLOWED_PATIENT_ROLES.includes(existing.role)
+          || existing.password !== pp.password) {
+        throw ApiError.conflict(
+          'This email already has a different account at this clinic. Sign in to that clinic directly.',
+        );
+      }
+      tenantUser = existing; // same credentials → same person; repair the link below
+    } else {
+      await require('../../middleware/featureGuard').assertClinicWritable(clinic.slug);
+      tenantUser = new User({ name: pp.name, email, phone: pp.phone, role: 'patient' });
+      tenantUser.password = pp.password; // already hashed
+      tenantUser.$locals.skipPasswordHash = true;
+      await tenantUser.save({ validateModifiedOnly: true });
+    }
+
+    const Patient = conn.model('Patient');
+    let patient = await Patient.findOne({ user: tenantUser._id });
+    if (!patient) {
+      patient = await Patient.create({ user: tenantUser._id, name: pp.name, email, phone: pp.phone });
+    }
+
+    await PlatformPatient.updateOne(
+      { _id: pp._id, 'connectedClinics.clinicId': { $ne: clinic._id } },
+      {
+        $push: {
+          connectedClinics: {
+            clinicId: clinic._id,
+            tenantSlug: clinic.slug,
+            clinicName: clinic.name,
+            clinicCode: clinic.clinicCode,
+            clinicLogo: clinic.logo || null,
+            tenantUserId: tenantUser._id.toString(),
+            tenantPatientId: patient._id.toString(),
+            role: tenantUser.role,
+          },
+        },
+      },
+    );
+    _syncUserDirectory(email, clinic.slug, tenantUser._id.toString(), tenantUser.role).catch(() => {});
+  }
+
+  tenantUser.lastLoginAt = new Date();
+  await tenantUser.save({ validateModifiedOnly: true });
+  await tenantUser.populate('department', 'name');
+  await PlatformPatient.updateOne({ _id: pp._id }, { $set: { lastLoginAt: new Date() } });
+
+  const tokens = _issueTokenPair(tenantUser, clinic.slug, deviceId);
+  await _storeRefreshToken(tenantUser._id, tokens.refreshToken, deviceId);
+
+  const permissions = await _resolvePermissions(tenantUser.role, clinic.slug, tenantUser._id);
+  return {
+    user: tenantUser.toJSON(),
+    permissions,
+    ...tokens,
+    clinic: {
+      clinicId: clinic._id,
+      slug: clinic.slug,
+      clinicName: clinic.name,
+      clinicLogo: clinic.logo || null,
+      clinicCode: clinic.clinicCode,
+    },
+  };
+}
+
+/**
  * Ensure a PlatformPatient record exists for this patient.
  * Called fire-and-forget from register() to backfill platform identity.
  */
@@ -699,6 +799,7 @@ module.exports = {
   platformLogin,
   platformRegister,
   connectToClinic,
+  enterClinic,
   refreshTokens,
   logout,
   forgotPassword,

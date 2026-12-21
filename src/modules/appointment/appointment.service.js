@@ -7,7 +7,7 @@ const { getTenantConnection } = require('../../db/tenantConnectionManager');
 const { ROLE_PERMISSIONS, PERMISSIONS } = require('../../config/permissions');
 const { notifyAndEmit } = require('../../utils/notifyAndEmit');
 const { notifyFrontDesk } = require('../../utils/notifyFrontDesk');
-const { queueDoctorAppointmentEmail } = require('./appointmentEmail');
+const { queueDoctorAppointmentEmail, queuePatientAppointmentEmail } = require('./appointmentEmail');
 const logger = require('../../utils/logger');
 const { resolveBookingPolicy } = require('../../utils/resolveBookingPolicy');
 const { logAccess } = require('../../utils/logAccess');
@@ -129,6 +129,11 @@ async function createAppointment(data, user, tenantSlug) {
   const { validateBookingTime } = require('../../services/availability.service');
   await validateBookingTime(data.doctor, data.scheduledAt, duration, tenantSlug, data.branch);
 
+  // One appointment per patient, doctor and day (reception cancels the earlier one first).
+  await require('../../utils/sameDayAppointmentRule').assertNoSameDayAppointment(conn, {
+    patient: data.patient, doctor: data.doctor, scheduledAt: data.scheduledAt,
+  });
+
   // Check for scheduling conflicts (include branch for multi-branch isolation)
   const conflictFilter = {
     doctor: data.doctor,
@@ -201,7 +206,10 @@ async function createAppointment(data, user, tenantSlug) {
 
   // Schedule reminders for all configured timings
   const { scheduleReminders } = require('../../utils/reminderScheduler');
-  const reminderEntries = await scheduleReminders(appointment._id.toString(), tenantSlug, data.scheduledAt, reminderTimings);
+  // A pending request gets no reminders; they are scheduled when the clinic confirms it.
+  const reminderEntries = initialStatus === APPOINTMENT_STATUS.CONFIRMED
+    ? await scheduleReminders(appointment._id.toString(), tenantSlug, data.scheduledAt, reminderTimings)
+    : [];
   if (reminderEntries.length > 0) {
     appointment.reminders = reminderEntries;
     appointment.reminderJobId = reminderEntries[0].jobId; // backward compat
@@ -260,6 +268,61 @@ async function createAppointment(data, user, tenantSlug) {
   return appointment;
 }
 
+const _REQUEST_ADMIN_ROLES = ['super_admin', 'admin', 'manager'];
+const _PATIENT_ROLES = ['patient', 'guardian'];
+
+/**
+ * Who may confirm or decline an appointment that is still "requested".
+ *  - clinic admins / managers: always
+ *  - the booked doctor: always, but only for their own requests
+ *  - receptionists: only when the clinic's booking policy sets receptionCanConfirm
+ *  - patients / guardians: may withdraw (cancel) their own request, never confirm
+ * A staff member declining a request must give a reason, so the patient can be told why.
+ */
+async function _assertCanRespondToRequest(existing, data, user, tenantSlug) {
+  const role = user.role;
+  const confirming = data.status === APPOINTMENT_STATUS.CONFIRMED;
+  const declining = data.status === APPOINTMENT_STATUS.CANCELLED;
+  if (!confirming && !declining) return;
+
+  if (_PATIENT_ROLES.includes(role)) {
+    if (confirming) throw ApiError.forbidden('Only the clinic can confirm an appointment request');
+    return;
+  }
+
+  let allowed = _REQUEST_ADMIN_ROLES.includes(role);
+  if (!allowed && role === 'doctor') allowed = String(existing.doctor) === String(user.userId);
+  if (!allowed && role === 'receptionist') {
+    const policy = await resolveBookingPolicy(tenantSlug);
+    allowed = !!policy.receptionCanConfirm;
+  }
+  if (!allowed) {
+    throw ApiError.forbidden(
+      role === 'receptionist'
+        ? 'Your clinic admin has not allowed reception to confirm or decline appointment requests'
+        : 'You are not allowed to confirm or decline this appointment request',
+    );
+  }
+
+  if (declining && !(typeof data.cancelReason === 'string' && data.cancelReason.trim())) {
+    throw ApiError.badRequest('Please give a reason for declining this appointment request');
+  }
+}
+
+/** Push to the patient's phone; best effort, never blocks the status change. */
+async function _pushToPatient(patientUserId, tenantSlug, { title, body, appointmentId, status }) {
+  if (!patientUserId) return;
+  try {
+    await require('../../services/fcm.service').sendToUser(patientUserId, tenantSlug, {
+      title,
+      body,
+      data: { type: 'appointment', appointmentId: String(appointmentId), status: String(status) },
+    });
+  } catch (err) {
+    logger.warn('Appointment push failed for appointment %s: %s', appointmentId, err.message);
+  }
+}
+
 async function updateAppointment(id, data, user, tenantSlug) {
   const conn = await getTenantConnection(tenantSlug);
   const Appointment = conn.model('Appointment');
@@ -274,6 +337,12 @@ async function updateAppointment(id, data, user, tenantSlug) {
       throw ApiError.badRequest(
         `Invalid status transition from "${_existingAppointment.status}" to "${data.status}"`,
       );
+    }
+
+    // A booking request is answered by the doctor, the clinic admin, or (only if the clinic admin
+    // allows it in the booking policy) reception. Declining always needs a reason.
+    if (_existingAppointment.status === APPOINTMENT_STATUS.REQUESTED) {
+      await _assertCanRespondToRequest(_existingAppointment, data, user, tenantSlug);
     }
   }
 
@@ -477,7 +546,7 @@ async function updateAppointment(id, data, user, tenantSlug) {
       },
       [APPOINTMENT_STATUS.CANCELLED]: {
         recipients: [
-          ...(patient?.user ? [{ id: patient.user, title: 'Appointment Cancelled', message: `Your appointment on ${dateStr} has been cancelled.` }] : []),
+          ...(patient?.user ? [{ id: patient.user, title: _before?.status === APPOINTMENT_STATUS.REQUESTED ? 'Appointment Request Declined' : 'Appointment Cancelled', message: `Your appointment on ${dateStr} has been cancelled${appointment.cancelReason ? `: ${appointment.cancelReason}` : '.'}` }] : []),
           { id: appointment.doctor, title: 'Appointment Cancelled', message: `The appointment with ${patientName} on ${dateStr} has been cancelled.` },
         ],
       },
@@ -493,6 +562,43 @@ async function updateAppointment(id, data, user, tenantSlug) {
     if (entry) {
       for (const r of entry.recipients) {
         await notifyAndEmit({ recipient: r.id, title: r.title, message: r.message, type: 'appointment', metadata: meta }, tenantSlug);
+      }
+    }
+
+    // Push to the patient's phone, and email them, when their request is answered.
+    if (data.status === APPOINTMENT_STATUS.CONFIRMED || data.status === APPOINTMENT_STATUS.CANCELLED) {
+      const patientEntry = (entry?.recipients || []).find((r) => String(r.id) === String(patient?.user));
+      if (patientEntry) {
+        await _pushToPatient(patient.user, tenantSlug, {
+          title: patientEntry.title, body: patientEntry.message, appointmentId: appointment._id, status: data.status,
+        });
+      }
+      if (_before?.status === APPOINTMENT_STATUS.REQUESTED || data.status === APPOINTMENT_STATUS.CONFIRMED) {
+        await queuePatientAppointmentEmail({
+          tenantSlug,
+          appointmentId: appointment._id,
+          event: data.status === APPOINTMENT_STATUS.CONFIRMED ? 'confirmed' : 'cancelled',
+          cancelReason: appointment.cancelReason,
+        });
+      }
+    }
+
+    // Reminders start only once the clinic has confirmed (none are scheduled for a pending request).
+    if (data.status === APPOINTMENT_STATUS.CONFIRMED && !(appointment.reminders && appointment.reminders.length)) {
+      try {
+        const policy = await resolveBookingPolicy(tenantSlug);
+        const timings = (appointment.reminderTimings && appointment.reminderTimings.length)
+          ? appointment.reminderTimings
+          : policy.defaultReminderTimings;
+        const { scheduleReminders } = require('../../utils/reminderScheduler');
+        const entries = await scheduleReminders(appointment._id.toString(), tenantSlug, appointment.scheduledAt, timings);
+        if (entries.length > 0) {
+          appointment.reminders = entries;
+          appointment.reminderJobId = entries[0].jobId;
+          await appointment.save();
+        }
+      } catch (err) {
+        logger.error('Could not schedule reminders on confirm for appointment %s: %s', id, err.message);
       }
     }
 

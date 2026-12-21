@@ -292,6 +292,10 @@ export const listLeads = (params = {}) => {
   return request(`/platform/leads${qs ? `?${qs}` : ''}`);
 };
 export const getLeadSummary = () => request('/platform/leads/summary');
+export const createLead = (data) =>
+  request('/platform/leads', { method: 'POST', body: data });
+export const deleteLead = (slug) =>
+  request(`/platform/leads/${slug}`, { method: 'DELETE' });
 export const updateLead = (slug, data) =>
   request(`/platform/leads/${slug}`, { method: 'PATCH', body: data });
 export const addLeadNote = (slug, text) =>

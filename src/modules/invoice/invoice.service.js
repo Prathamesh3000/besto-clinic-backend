@@ -69,7 +69,11 @@ async function listInvoices(query, user, tenantSlug) {
 
   const filter = { deletedAt: null };
   if (query.patient) filter.patient = query.patient;
-  if (query.status) filter.status = query.status;
+  // One status, or several separated by commas (e.g. "draft,sent,overdue").
+  if (query.status) {
+    const statuses = String(query.status).split(',').map((v) => v.trim()).filter(Boolean);
+    filter.status = statuses.length > 1 ? { $in: statuses } : statuses[0];
+  }
   if (query.from || query.to) {
     filter.createdAt = {};
     if (query.from) filter.createdAt.$gte = new Date(query.from);

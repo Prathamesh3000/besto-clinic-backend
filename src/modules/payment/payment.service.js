@@ -274,6 +274,115 @@ async function createPayment(data, user, tenantSlug) {
   return payment;
 }
 
+/* ── Patient-submitted UPI / bank payments: staff confirm or reject ─── */
+
+async function _tellPatient(conn, tenantSlug, payment, { title, message }) {
+  try {
+    const patient = await conn.model('Patient').findById(payment.patient).select('user').lean();
+    if (!patient?.user) return;
+    const { notifyAndEmit } = require('../../utils/notifyAndEmit');
+    await notifyAndEmit({
+      recipient: patient.user, title, message, type: 'payment',
+      metadata: { paymentId: payment._id, invoiceId: payment.invoice },
+    }, tenantSlug);
+    await require('../../services/fcm.service').sendToUser(patient.user, tenantSlug, {
+      title, body: message, data: { type: 'payment', paymentId: String(payment._id) },
+    });
+  } catch (err) {
+    logger.warn('Could not notify patient about payment %s: %s', payment._id, err.message);
+  }
+}
+
+/**
+ * The clinic checked its bank / UPI app and the money arrived: complete the payment the patient
+ * reported, and update the invoice and the patient's ledger exactly as a counter payment would.
+ */
+async function confirmPendingPayment(paymentId, user, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const Payment = conn.model('Payment');
+  const Invoice = conn.model('Invoice');
+
+  const existing = await Payment.findOne({ _id: paymentId, deletedAt: null }).lean();
+  if (!existing) throw ApiError.notFound('Payment not found');
+  if (existing.status !== PAYMENT_STATUS.PENDING || existing.gatewayProvider) {
+    throw ApiError.badRequest('Only a pending UPI / bank payment reported by a patient can be confirmed');
+  }
+
+  const invoice = await Invoice.findById(existing.invoice);
+  if (!invoice) throw ApiError.notFound('Invoice not found');
+  if ([INVOICE_STATUS.CANCELLED, INVOICE_STATUS.REFUNDED].includes(invoice.status)) {
+    throw ApiError.badRequest('This invoice is no longer payable');
+  }
+  const remaining = _round(invoice.totalAmount - (invoice.paidAmount || 0));
+  if (_round(existing.amount) > remaining) {
+    throw ApiError.badRequest(`This payment (${existing.amount}) is more than the balance still due (${remaining})`);
+  }
+
+  // Atomic pending -> completed so two staff members cannot both confirm it.
+  const payment = await Payment.findOneAndUpdate(
+    { _id: paymentId, status: PAYMENT_STATUS.PENDING },
+    { $set: { status: PAYMENT_STATUS.COMPLETED, processedBy: user.userId, processedAt: new Date() } },
+    { new: true },
+  );
+  if (!payment) throw ApiError.conflict('This payment was already handled');
+
+  await _updateInvoicePayment(invoice._id, payment, conn);
+
+  await _createAuditLog(conn, {
+    action: FINANCIAL_AUDIT_ACTION.PAYMENT_COMPLETED,
+    entity: 'Payment',
+    entityId: payment._id,
+    actor: user.userId,
+    actorRole: user.role,
+    after: { amount: payment.amount, mode: payment.mode, status: payment.status },
+    metadata: { invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber, reference: payment.reference, confirmedFromPatientReport: true },
+    branch: payment.branch || invoice.branch,
+  });
+
+  await _createLedgerEntry(conn, {
+    patient: payment.patient,
+    type: LEDGER_ENTRY_TYPE.CREDIT,
+    amount: payment.amount,
+    source: LEDGER_SOURCE.PAYMENT,
+    reference: payment._id,
+    referenceModel: 'Payment',
+    description: `Payment of ${payment.amount} via ${payment.mode} (ref ${payment.reference}) for invoice ${invoice.invoiceNumber}`,
+    createdBy: user.userId,
+    branch: payment.branch || invoice.branch,
+  });
+
+  await _tellPatient(conn, tenantSlug, payment, {
+    title: 'Payment Received',
+    message: `Your payment of Rs. ${payment.amount} for invoice ${invoice.invoiceNumber} has been confirmed.`,
+  });
+  return payment;
+}
+
+/** The money did not arrive (wrong reference, wrong amount...): tell the patient why. */
+async function rejectPendingPayment(paymentId, reason, user, tenantSlug) {
+  const conn = await getTenantConnection(tenantSlug);
+  const Payment = conn.model('Payment');
+  const payment = await Payment.findOneAndUpdate(
+    { _id: paymentId, status: PAYMENT_STATUS.PENDING, gatewayProvider: null, deletedAt: null },
+    {
+      $set: {
+        status: PAYMENT_STATUS.FAILED,
+        processedBy: user.userId,
+        processedAt: new Date(),
+        'metadata.rejectReason': reason,
+      },
+    },
+    { new: true },
+  );
+  if (!payment) throw ApiError.badRequest('Only a pending UPI / bank payment reported by a patient can be rejected');
+
+  await _tellPatient(conn, tenantSlug, payment, {
+    title: 'Payment Not Confirmed',
+    message: `We could not confirm your payment (ref ${payment.reference}): ${reason}. Please check and submit again.`,
+  });
+  return payment;
+}
+
 /* ── createGatewayOrder (Razorpay) ─────────────────────────────────── */
 
 async function createGatewayOrder(invoiceId, amount, user, tenantSlug) {
@@ -910,6 +1019,8 @@ async function generateReceipt(paymentId, user, tenantSlug) {
 }
 
 module.exports = {
+  confirmPendingPayment,
+  rejectPendingPayment,
   createPayment,
   createGatewayOrder,
   verifyGatewayPayment,

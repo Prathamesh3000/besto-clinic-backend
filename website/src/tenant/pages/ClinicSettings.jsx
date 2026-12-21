@@ -2,10 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import { getClinicSettings, updateClinicSettings, uploadClinicLogo } from '../api';
 import { ErrorAlert, Spinner } from '../../platform/components/shared';
 import { resolveAssetUrl } from '../../lib/assetUrl';
+import { geocodeSearch } from '../../api/publicApi';
 import { useTenantAuth } from '../TenantAuthContext';
 import {
   Building2, Save, Hash, Globe, Phone, Mail, MapPin, Check, Pencil, X,
-  Upload, Image as ImageIcon, FileText, Calendar, Shield, ExternalLink,
+  Upload, Image as ImageIcon, FileText, Calendar, Shield, ExternalLink, LocateFixed, Search,
 } from 'lucide-react';
 
 /* ─── Design Tokens ────────────────────────────── */
@@ -25,6 +26,12 @@ const DOC_TYPE_LABELS = {
   other: 'Other',
 };
 
+/** A saved location counts only if it isn't the unset [0,0] default. */
+function hasLocation(loc) {
+  const c = loc?.coordinates;
+  return Array.isArray(c) && c.length === 2 && (c[0] !== 0 || c[1] !== 0);
+}
+
 export default function ClinicSettings() {
   const { updateClinic } = useTenantAuth();
   const [clinicData, setClinicData] = useState(null);
@@ -36,6 +43,8 @@ export default function ClinicSettings() {
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
+  const [locating, setLocating] = useState(false);
+  const [locationNote, setLocationNote] = useState(null);
   const [success, setSuccess] = useState(false);
 
   // Logo upload
@@ -72,7 +81,11 @@ export default function ClinicSettings() {
         zipCode: clinicData.address?.zipCode || '',
         country: clinicData.address?.country || '',
       },
+      // GeoJSON stores [longitude, latitude]; [0,0] means "not set"
+      latitude: hasLocation(clinicData.location) ? String(clinicData.location.coordinates[1]) : '',
+      longitude: hasLocation(clinicData.location) ? String(clinicData.location.coordinates[0]) : '',
     });
+    setLocationNote(null);
     setFormError(null);
     setSuccess(false);
     setEditing(true);
@@ -97,13 +110,85 @@ export default function ClinicSettings() {
     }
   };
 
+  const setCoords = (lat, lon) => {
+    setSuccess(false);
+    setForm((prev) => ({ ...prev, latitude: String(Number(lat.toFixed(6))), longitude: String(Number(lon.toFixed(6))) }));
+  };
+
+  // Look the coordinates up from the address fields above
+  const findFromAddress = async () => {
+    const a = form.address;
+    const query = [a.street, a.city, a.state, a.zipCode, 'India'].filter(Boolean).join(', ');
+    if (!a.city && !a.street && !a.zipCode) {
+      setLocationNote({ type: 'error', text: 'Enter the street or city first.' });
+      return;
+    }
+    setLocating(true);
+    setLocationNote(null);
+    try {
+      let res = await geocodeSearch(query);
+      let hit = res.data?.[0];
+      if (!hit && a.city) { // fall back to the city if the full address isn't found
+        res = await geocodeSearch([a.city, a.state, 'India'].filter(Boolean).join(', '));
+        hit = res.data?.[0];
+      }
+      if (!hit) {
+        setLocationNote({ type: 'error', text: 'Could not find that address. Enter latitude and longitude manually.' });
+      } else {
+        setCoords(hit.lat, hit.lon);
+        setLocationNote({ type: 'ok', text: `Found: ${hit.displayName || 'location'}. Check it is the right spot before saving.` });
+      }
+    } catch {
+      setLocationNote({ type: 'error', text: 'Address lookup is unavailable right now. Enter latitude and longitude manually.' });
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  // Use this device's position (handy when the admin is at the clinic)
+  const useMyLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationNote({ type: 'error', text: 'Location is not available in this browser.' });
+      return;
+    }
+    setLocating(true);
+    setLocationNote(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords(pos.coords.latitude, pos.coords.longitude);
+        setLocationNote({ type: 'ok', text: 'Using this device\'s current location.' });
+        setLocating(false);
+      },
+      () => {
+        setLocationNote({ type: 'error', text: 'Could not read your location. Allow location access or enter it manually.' });
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000 },
+    );
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
     setFormError(null);
     setSuccess(false);
     try {
-      const res = await updateClinicSettings(form);
+      const { latitude, longitude, ...rest } = form;
+      const payload = { ...rest };
+      const hasLat = String(latitude).trim() !== '';
+      const hasLon = String(longitude).trim() !== '';
+      if (hasLat !== hasLon) {
+        throw new Error('Enter both latitude and longitude, or leave both empty.');
+      }
+      if (hasLat && hasLon) {
+        const lat = Number(latitude);
+        const lon = Number(longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+          throw new Error('Latitude must be between -90 and 90, and longitude between -180 and 180.');
+        }
+        payload.location = { latitude: lat, longitude: lon };
+      }
+      const res = await updateClinicSettings(payload);
       const updated = res.data || res;
       setClinicData(updated);
       setSuccess(true);
@@ -322,6 +407,40 @@ export default function ClinicSettings() {
                   </div>
                 </div>
 
+                {/* Map location — used for "clinics near me" search in the patient app */}
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <LocateFixed className="h-4 w-4 text-neutral-400" />
+                    <span className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">Map Location</span>
+                  </div>
+                  <p className="text-xs text-neutral-500 mb-3">
+                    Patients searching "near me" can only find your clinic once its location is set.
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={labelCls}>Latitude</label>
+                      <input type="text" inputMode="decimal" value={form.latitude} onChange={(e) => handleFormChange('latitude', e.target.value)} placeholder="18.6298" className={inputCls} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Longitude</label>
+                      <input type="text" inputMode="decimal" value={form.longitude} onChange={(e) => handleFormChange('longitude', e.target.value)} placeholder="73.7997" className={inputCls} />
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <button type="button" onClick={findFromAddress} disabled={locating} className={`${btnGhost} flex items-center gap-1.5 !py-2`}>
+                      <Search className="h-3.5 w-3.5" /> Find from address
+                    </button>
+                    <button type="button" onClick={useMyLocation} disabled={locating} className={`${btnGhost} flex items-center gap-1.5 !py-2`}>
+                      <LocateFixed className="h-3.5 w-3.5" /> Use my current location
+                    </button>
+                  </div>
+                  {locationNote && (
+                    <p className={`text-xs mt-2 ${locationNote.type === 'ok' ? 'text-emerald-600' : 'text-red-600'}`}>
+                      {locationNote.text}
+                    </p>
+                  )}
+                </div>
+
                 {/* Actions */}
                 <div className="flex justify-end gap-3 pt-4 border-t border-neutral-200">
                   <button type="button" onClick={cancelEdit} className={btnGhost}>
@@ -353,6 +472,23 @@ export default function ClinicSettings() {
                     <p className={valueCls}>{addressParts.join(', ')}</p>
                   ) : (
                     <p className={emptyCls}>No address added</p>
+                  )}
+                </div>
+
+                {/* Map location */}
+                <div className="pt-4 border-t border-neutral-200">
+                  <div className="flex items-center gap-2 mb-3">
+                    <LocateFixed className="h-4 w-4 text-neutral-400" />
+                    <span className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">Map Location</span>
+                  </div>
+                  {hasLocation(clinicData.location) ? (
+                    <p className={valueCls}>
+                      {clinicData.location.coordinates[1]}, {clinicData.location.coordinates[0]}
+                    </p>
+                  ) : (
+                    <p className="text-sm text-amber-600">
+                      Not set — your clinic won't show up in "near me" searches. Click Edit to add it.
+                    </p>
                   )}
                 </div>
               </div>

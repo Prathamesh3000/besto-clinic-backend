@@ -320,6 +320,7 @@ export default function BookingPolicySettings() {
     checkInWindowBeforeMin: null,
     checkInWindowAfterMin: null,
     autoConfirm: null,
+    receptionCanConfirm: null,
     appointmentTypeDurations: null,
     defaultReminderTimings: null,
   });
@@ -343,6 +344,7 @@ export default function BookingPolicySettings() {
           checkInWindowBeforeMin: policy.checkInWindowBeforeMin ?? null,
           checkInWindowAfterMin: policy.checkInWindowAfterMin ?? null,
           autoConfirm: policy.autoConfirm ?? null,
+          receptionCanConfirm: policy.receptionCanConfirm ?? null,
           appointmentTypeDurations: policy.appointmentTypeDurations ?? null,
           defaultReminderTimings: policy.defaultReminderTimings ?? null,
         });
@@ -481,7 +483,15 @@ export default function BookingPolicySettings() {
             value={form.autoConfirm}
             defaultVal={defaults.autoConfirm ?? true}
             onChange={set('autoConfirm')}
-            hint="When disabled, new bookings start as 'Requested' and require staff/doctor approval"
+            hint="Applies to bookings made by staff. Bookings made by patients in the app always wait for the clinic to confirm them."
+          />
+
+          <ToggleField
+            label="Let reception confirm or decline patient requests"
+            value={form.receptionCanConfirm}
+            defaultVal={defaults.receptionCanConfirm ?? false}
+            onChange={set('receptionCanConfirm')}
+            hint="Doctors and clinic admins can always do this. When off, receptionists can see requests but cannot answer them."
           />
         </div>
       </SectionCard>

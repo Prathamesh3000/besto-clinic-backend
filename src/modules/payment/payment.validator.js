@@ -64,7 +64,12 @@ const invoiceIdParamSchema = Joi.object({
   }),
 });
 
+const rejectPendingSchema = Joi.object({
+  reason: Joi.string().trim().min(3).max(300).required(),
+});
+
 module.exports = {
+  rejectPendingSchema,
   createPaymentSchema,
   createGatewayOrderSchema,
   verifyGatewayPaymentSchema,

@@ -278,7 +278,7 @@ export default function PatientRegister() {
           />
 
           <div className="relative flex flex-col justify-between p-12 xl:p-16 w-full">
-            <div className="inline-flex items-center gap-3">
+            <Link to="/" className="inline-flex items-center gap-3">
               <img src="/platform_admin/logo/Besto Clinic Logo with name.svg" alt="BestoClinic" className="w-10 h-10" />
               <div>
                 <span className="text-xl font-bold font-display text-white">BestoClinic</span>
@@ -286,7 +286,7 @@ export default function PatientRegister() {
                   Patient
                 </span>
               </div>
-            </div>
+            </Link>
 
             <div className="flex-1 flex flex-col justify-center max-w-md">
               <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 backdrop-blur-sm text-xs font-medium text-emerald-200 border border-white/8 mb-6 w-fit">

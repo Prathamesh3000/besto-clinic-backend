@@ -9,7 +9,6 @@ const {tenantResolver} = require('../../middleware/tenantResolver');
 const { authorize, authorizeAny } = require('../../middleware/authorize');
 const { PERMISSIONS } = require('../../config/permissions');
 const { createQueueSchema, updateQueueStatusSchema, queueIdParamSchema, changePrioritySchema, swapPositionsSchema, movePositionSchema } = require('./queue.validator');
-const { cacheResponse } = require('../../middleware/cacheResponse');
 
 router.use(authenticate(), tenantResolver());
 
@@ -22,13 +21,12 @@ router.get(
 router.get(
   '/current',
   authorizeAny(PERMISSIONS.QUEUE_READ),
-  cacheResponse(15),
   asyncHandler(ctrl.getCurrent),
 );
 
 router.put(
   '/swap',
-  authorize(PERMISSIONS.QUEUE_MANAGE),
+  authorizeAny(PERMISSIONS.QUEUE_MANAGE, PERMISSIONS.QUEUE_REORDER),
   validate(swapPositionsSchema),
   asyncHandler(ctrl.swap),
 );
@@ -58,7 +56,7 @@ router.put(
 router.put(
   '/:id/move',
   validate(queueIdParamSchema, { source: 'params' }),
-  authorize(PERMISSIONS.QUEUE_MANAGE),
+  authorizeAny(PERMISSIONS.QUEUE_MANAGE, PERMISSIONS.QUEUE_REORDER),
   validate(movePositionSchema),
   asyncHandler(ctrl.move),
 );
@@ -66,21 +64,21 @@ router.put(
 router.put(
   '/:id/call',
   validate(queueIdParamSchema, { source: 'params' }),
-  authorize(PERMISSIONS.QUEUE_MANAGE),
+  authorizeAny(PERMISSIONS.QUEUE_MANAGE, PERMISSIONS.QUEUE_REORDER),
   asyncHandler(ctrl.call),
 );
 
 router.put(
   '/:id/complete',
   validate(queueIdParamSchema, { source: 'params' }),
-  authorize(PERMISSIONS.QUEUE_MANAGE),
+  authorizeAny(PERMISSIONS.QUEUE_MANAGE, PERMISSIONS.QUEUE_REORDER),
   asyncHandler(ctrl.complete),
 );
 
 router.put(
   '/:id/cancel',
   validate(queueIdParamSchema, { source: 'params' }),
-  authorize(PERMISSIONS.QUEUE_MANAGE),
+  authorizeAny(PERMISSIONS.QUEUE_MANAGE, PERMISSIONS.QUEUE_REORDER),
   validate(updateQueueStatusSchema),
   asyncHandler(ctrl.cancel),
 );

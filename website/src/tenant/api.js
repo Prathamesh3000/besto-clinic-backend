@@ -438,8 +438,17 @@ export const getClinicSettings = () => request('/clinic');
 export const updateClinicSettings = (data) => request('/clinic', { method: 'PUT', body: data });
 export const uploadClinicLogo = (imageData, mimeType) => request('/clinic/logo', { method: 'POST', body: { imageData, mimeType } });
 
+// ─── Payment Settings (clinic's own UPI / QR / bank details) ─────
+export const getPaymentSettings = () => request('/payment-settings');
+export const updatePaymentSettings = (data) => request('/payment-settings', { method: 'PUT', body: data });
+export const uploadPaymentQr = (data) => request('/payment-settings/qr', { method: 'POST', body: data });
+export const removePaymentQr = () => request('/payment-settings/qr', { method: 'DELETE' });
+export const confirmPendingPayment = (id) => request(`/payments/${id}/confirm`, { method: 'POST' });
+export const rejectPendingPayment = (id, reason) => request(`/payments/${id}/reject`, { method: 'POST', body: { reason } });
+
 // ─── Booking Policy ─────────────────────────────
 export const getBookingPolicy = () => request('/booking-policy');
+export const getBookingRequestAccess = () => request('/booking-policy/request-access');
 export const getRawBookingPolicy = () => request('/booking-policy/raw');
 export const updateBookingPolicy = (data) => request('/booking-policy', { method: 'PUT', body: data });
 

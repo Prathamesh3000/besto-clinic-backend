@@ -25,6 +25,7 @@ const SYSTEM_DEFAULTS = Object.freeze({
   checkInWindowBeforeMin: 60,
   checkInWindowAfterMin: 30,
   autoConfirm: true,
+  receptionCanConfirm: false,
   appointmentTypeDurations: null,
   defaultReminderTimings: [1440, 60, 15],
 });

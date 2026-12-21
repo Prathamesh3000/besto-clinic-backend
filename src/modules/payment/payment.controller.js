@@ -26,6 +26,16 @@ exports.webhook = async (req, res) => {
   res.json(ApiResponse.success('Webhook processed', result));
 };
 
+exports.confirmPending = async (req, res) => {
+  const payment = await paymentService.confirmPendingPayment(req.params.id, req.user, req.tenantSlug);
+  res.json(ApiResponse.success('Payment confirmed', payment));
+};
+
+exports.rejectPending = async (req, res) => {
+  const payment = await paymentService.rejectPendingPayment(req.params.id, req.body.reason, req.user, req.tenantSlug);
+  res.json(ApiResponse.success('Payment rejected', payment));
+};
+
 exports.refund = async (req, res) => {
   const { amount, reason } = req.body;
   const payment = await paymentService.processRefund(req.params.id, amount, reason, req.user, req.tenantSlug);

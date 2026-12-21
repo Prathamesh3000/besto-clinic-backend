@@ -25,6 +25,7 @@ const updateBookingPolicySchema = Joi.object({
 
   // ── Confirmation ──
   autoConfirm: Joi.boolean().allow(null).optional(),
+  receptionCanConfirm: Joi.boolean().allow(null).optional(),
 
   // ── Appointment Type Durations ──
   appointmentTypeDurations: Joi.object().pattern(

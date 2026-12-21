@@ -162,6 +162,8 @@ const createPlanSchema = Joi.object({
     prioritySupport: Joi.boolean().default(false),
     advancedReports: Joi.boolean().default(false),
     whiteLabeling: Joi.boolean().default(false),
+    jobPortalEnabled: Joi.boolean().default(false),
+    jobPostingCredits: Joi.number().integer().min(0).default(0),
   }),
   addOns: Joi.object({
     storage: storageAddOnSchema,
@@ -206,6 +208,8 @@ const updatePlanSchema = Joi.object({
     prioritySupport: Joi.boolean(),
     advancedReports: Joi.boolean(),
     whiteLabeling: Joi.boolean(),
+    jobPortalEnabled: Joi.boolean(),
+    jobPostingCredits: Joi.number().integer().min(0),
   }),
   addOns: Joi.object({
     storage: storageAddOnSchema,

@@ -113,7 +113,42 @@ function verifyCandidateToken(token) {
   });
 }
 
+/**
+ * Platform-patient tokens (a patient signed in to the platform, not to one clinic).
+ * Signed with a key derived from — but different to — the access secret, with their
+ * own audience, so they can never be accepted as clinic access/refresh tokens.
+ */
+function _platformPatientSecret(kind) {
+  const env = require('../config/env');
+  return require('crypto')
+    .createHmac('sha256', env.JWT_ACCESS_SECRET)
+    .update(`platform-patient:${kind}`)
+    .digest('hex');
+}
+
+function signPlatformPatientToken(payload, kind = 'access') {
+  const env = require('../config/env');
+  return jwt.sign({ ...payload, typ: `pp-${kind}` }, _platformPatientSecret(kind), {
+    expiresIn: kind === 'refresh' ? env.JWT_REFRESH_EXPIRES_IN : '1h',
+    audience: JWT_AUDIENCE.PLATFORM_PATIENT,
+    issuer: 'bestoclinic',
+    jwtid: uuidv4(),
+  });
+}
+
+function verifyPlatformPatientToken(token, kind = 'access') {
+  const decoded = jwt.verify(token, _platformPatientSecret(kind), {
+    audience: JWT_AUDIENCE.PLATFORM_PATIENT,
+    issuer: 'bestoclinic',
+    algorithms: ['HS256'],
+  });
+  if (decoded.typ !== `pp-${kind}`) throw new Error('Wrong platform-patient token type');
+  return decoded;
+}
+
 module.exports = {
+  signPlatformPatientToken,
+  verifyPlatformPatientToken,
   signAccessToken,
   signRefreshToken,
   signPlatformToken,

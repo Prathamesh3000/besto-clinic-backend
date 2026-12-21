@@ -131,7 +131,7 @@ const FAQS = [
   { q: 'Can I manage multiple branches?', a: 'Yes! Our Professional and Enterprise plans support multi-branch management with a centralized dashboard, cross-location patient records, and consolidated reporting.' },
   { q: 'Do patients need an account to book?', a: 'Patients can browse doctors and clinics without any account. They only need to create a free account when ready to book — and one account works across all clinics on BestoClinic.' },
   { q: 'Is there a free plan or trial?', a: 'Yes! Our Free plan is completely free forever for solo practitioners — no credit card needed. Start a 14-day free trial, no credit card required, and explore every feature before committing.' },
-  { q: 'What support do you offer?', a: 'All plans include email support. Professional plans get priority support with faster response times, and Enterprise plans include dedicated support with a personal account manager.' },
+  { q: 'What support do you offer?', a: 'All plans include email support. Professional and Enterprise plans get priority support with faster response times.' },
 ];
 
 /* NAV_LINKS imported from designSystem.js */
@@ -881,7 +881,7 @@ function PricingPreview() {
             const isFree = plan.monthlyPrice === 0;
             const displayPrice = isFree
               ? 'Free'
-              : (billing === 'annual' ? plan.annualPrice : plan.monthlyPrice).toLocaleString('en-IN');
+              : (billing === 'annual' ? plan.yearlyPrice : plan.monthlyPrice).toLocaleString('en-IN');
             const trialText = plan.trial?.enabled
               ? `${plan.trial.durationDays}-day free trial`
               : null;
@@ -926,14 +926,14 @@ function PricingPreview() {
                     {displayPrice}
                   </span>
                   {!isFree && (
-                    <span className={`text-sm ${highlighted ? 'text-primary-200' : 'text-neutral-500'}`}>/mo</span>
+                    <span className={`text-sm ${highlighted ? 'text-primary-200' : 'text-neutral-500'}`}>{billing === 'annual' ? '/yr' : '/mo'}</span>
                   )}
                 </div>
                 <p className={`text-xs mb-6 ${highlighted ? 'text-primary-200/70' : 'text-neutral-400'}`}>
                   {isFree
                     ? 'No credit card required'
                     : billing === 'annual'
-                      ? 'billed annually'
+                      ? `billed annually (about ₹${plan.annualPrice.toLocaleString('en-IN')} a month)`
                       : 'billed monthly'}
                   {trialText && !isFree ? ` \u00B7 ${trialText}` : ''}
                 </p>
@@ -1239,7 +1239,7 @@ function LandingFooter() {
     {
       title: 'Legal',
       links: [
-        { label: 'Privacy Policy', to: '/about' },
+        { label: 'Privacy Policy', to: '/privacy-policy' },
         { label: 'Terms of Service', to: '/about' },
         { label: 'HIPAA Compliance', to: '/about' },
         { label: 'Cookie Policy', to: '/about' },

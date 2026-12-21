@@ -133,12 +133,27 @@ async function addToQueue(data, tenantSlug, userId) {
 
       const tokenNumber = (lastEntry?.tokenNumber || 0) + 1;
 
-      return await QueueEntry.create({
+      const created = await QueueEntry.create({
         ...data,
         tokenNumber,
         sortOrder: tokenNumber,
         createdBy: userId,
       });
+
+      // Joining the queue means the patient has arrived: move a confirmed appointment to
+      // "checked in" so the patient app and the schedule agree (no-op if already checked in).
+      if (data.appointment) {
+        await conn.model('Appointment').updateOne(
+          { _id: data.appointment, status: APPOINTMENT_STATUS.CONFIRMED },
+          { $set: { status: APPOINTMENT_STATUS.CHECKED_IN, checkedInAt: new Date() } },
+        ).catch(() => {});
+      }
+      try {
+        require('../../websocket').emitToTenant(tenantSlug, 'queue:update', {
+          action: 'added', entryId: created._id, branch: String(created.branch),
+        });
+      } catch { /* best-effort */ }
+      return created;
     } catch (err) {
       // If duplicate key error on tokenNumber, retry
       if (err.code === 11000 && attempt < MAX_RETRIES - 1) {
@@ -414,7 +429,7 @@ async function swapPositions(idA, idB, tenantSlug) {
 
 // ── Move position (up/down) ──────────────────────────────────
 
-async function movePosition(id, direction, tenantSlug) {
+async function movePosition(id, direction, tenantSlug, { sameDoctorOnly = false } = {}) {
   const conn = await getTenantConnection(tenantSlug);
   const QueueEntry = conn.model('QueueEntry');
 
@@ -429,11 +444,14 @@ async function movePosition(id, direction, tenantSlug) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const waitingEntries = await QueueEntry.find({
+  const waitingFilter = {
     branch: entry.branch,
     status: QUEUE_STATUS.WAITING,
     createdAt: { $gte: today },
-  }).lean();
+  };
+  // A doctor reorders only their own patients, so the neighbour must be one of theirs too.
+  if (sameDoctorOnly) waitingFilter.doctor = entry.doctor;
+  const waitingEntries = await QueueEntry.find(waitingFilter).lean();
 
   // Sort by priority weight then sortOrder
   waitingEntries.sort((a, b) => {
